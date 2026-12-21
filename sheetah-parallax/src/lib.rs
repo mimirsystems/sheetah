@@ -3484,6 +3484,15 @@ impl Demo {
         };
         let notes_for_open = notes.clone();
         self.workspace.replace_notes(notes);
+        let ws_root = self.workspace.spreadsheet().workspace_dir();
+        let notes_settings = sheetah_model::frontend::Settings::load()
+            .unwrap_or_default()
+            .notes;
+        self.workspace.notes().set_daily_note_config(
+            notes_settings.daily_note_format.clone(),
+            notes_settings.daily_note_template_path.clone(),
+            ws_root,
+        );
         let last_opened = self.last_recorded_note.clone();
         #[cfg(feature = "backend-sqlite")]
         let prefs_dir = self.persistent_dir.clone();
