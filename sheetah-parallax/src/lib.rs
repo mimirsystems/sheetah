@@ -1348,6 +1348,9 @@ struct Demo {
     pending_tag_filter_clear: bool,
     /// Seed `palette_field` for note search on next render (needs `window`).
     seed_palette_for_note_search: bool,
+    /// Global search merged results (notes + table cells).
+    global_search_results: Vec<sheetah_model::GlobalSearchHit>,
+    global_search_selected: usize,
     /// Seed `palette_field` for table tag filter on next render (needs `window`).
     seed_palette_for_tag_filter: bool,
 
@@ -2613,6 +2616,8 @@ impl Demo {
             pending_palette_clear: false,
             pending_tag_filter_clear: false,
             seed_palette_for_note_search: false,
+            global_search_results: Vec::new(),
+            global_search_selected: 0,
             seed_palette_for_tag_filter: false,
             seed_rename_field: false,
             seed_filter_field: false,
@@ -2759,17 +2764,8 @@ impl Demo {
                         .notes()
                         .with_state(|state| state.search_mode.is_some())
                     {
-                        let notes = this.workspace.notes().clone();
                         this.workspace.notes().set_search_query(text);
-                        this.run_on_worker(
-                            cx,
-                            async move {
-                                if let Err(error) = notes.run_search().await {
-                                    log::error!("note search failed: {error}");
-                                }
-                            },
-                            |_, cx, ()| cx.notify(),
-                        );
+                        this.refresh_global_search(cx);
                     } else if let Some(flow) = this.palette_flow.as_mut() {
                         flow.query = text;
                         flow.selected = 0;
@@ -2799,20 +2795,15 @@ impl Demo {
                         .notes()
                         .with_state(|state| state.search_mode.is_some())
                     {
-                        let notes = this.workspace.notes().clone();
-                        this.run_on_worker(
-                            cx,
-                            async move {
-                                if let Err(error) = notes.open_selected_search_result().await {
-                                    log::error!("open note search result failed: {error}");
-                                }
-                            },
-                            |this, cx, ()| {
-                                this.sync_note_tab_to_selection(cx);
-                                this.pending_palette_clear = true;
-                                cx.notify();
-                            },
-                        );
+                        if let Some(hit) = this
+                            .global_search_results
+                            .get(this.global_search_selected)
+                            .cloned()
+                        {
+                            this.open_global_search_hit(hit, cx);
+                        } else {
+                            this.close_note_search(cx);
+                        }
                     } else if this.palette_flow.is_some() {
                         this.submit_palette_flow(cx);
                     } else if this.workspace.spreadsheet().has_command_step() {
@@ -3301,20 +3292,12 @@ impl Demo {
         self.workspace.notes().begin_search();
         self.seed_palette_for_note_search = true;
         self.focus_palette_field = true;
-        // Show metadata results immediately.
-        let notes = self.workspace.notes().clone();
-        self.run_on_worker(
-            cx,
-            async move {
-                if let Err(error) = notes.run_search().await {
-                    log::error!("note search failed: {error}");
-                }
-            },
-            |_, cx, ()| cx.notify(),
-        );
+        self.global_search_results.clear();
+        self.global_search_selected = 0;
+        self.refresh_global_search(cx);
+
         // Warm index in background (off the serial worker), then rerun search.
         let notes = self.workspace.notes().clone();
-        let notes_for_search = self.workspace.notes().clone();
         let session = self.workspace.spreadsheet().clone();
         let session_done = self.workspace.spreadsheet().clone();
         let cache = self.search_cache_path();
@@ -3334,14 +3317,75 @@ impl Demo {
                     .warm_search_index_with_disk_cache(&progress, cache)
                     .await;
                 session_done.set_status(String::new());
-                let _ = notes_for_search.run_search().await;
             });
         });
+    }
+
+    fn refresh_global_search(&mut self, cx: &mut Context<Self>) {
+        let query = self
+            .workspace
+            .notes()
+            .with_state(|s| s.search_query.clone());
+        let notes = self.workspace.notes().clone();
+        let spreadsheet_state = self.workspace.spreadsheet().state();
+        let table_name = spreadsheet_state
+            .table_id
+            .and_then(|id| spreadsheet_state.tables.iter().find(|t| t.id == id))
+            .map(|t| t.name.clone())
+            .unwrap_or_else(|| "Table".to_string());
+        let table_id = spreadsheet_state.table_id;
+        let cells = spreadsheet_state.cells.clone();
+        let query_for_notes = query.clone();
+        self.run_on_worker(
+            cx,
+            async move {
+                notes
+                    .global_search_hits(&query_for_notes)
+                    .await
+                    .unwrap_or_default()
+            },
+            move |this, cx, note_hits| {
+                let mut hits: Vec<sheetah_model::GlobalSearchHit> = note_hits
+                    .into_iter()
+                    .map(sheetah_model::GlobalSearchHit::from_note)
+                    .collect();
+                if let Some(table_id) = table_id {
+                    let needle = query.to_lowercase();
+                    let needle = needle.trim();
+                    if !needle.is_empty() {
+                        for (row, row_cells) in cells.iter().enumerate() {
+                            for (column, value) in row_cells.iter().enumerate() {
+                                if value.to_lowercase().contains(needle) {
+                                    hits.push(sheetah_model::GlobalSearchHit::from_cell(
+                                        table_id,
+                                        &table_name,
+                                        column as u32,
+                                        row as u32,
+                                        value,
+                                    ));
+                                    if hits.len() >= 200 {
+                                        break;
+                                    }
+                                }
+                            }
+                            if hits.len() >= 200 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                this.global_search_results = hits;
+                this.global_search_selected = 0;
+                cx.notify();
+            },
+        );
     }
 
     fn close_note_search(&mut self, cx: &mut Context<Self>) {
         self.workspace.notes().cancel_search();
         self.pending_palette_clear = true;
+        self.global_search_results.clear();
+        self.global_search_selected = 0;
         cx.notify();
     }
 
@@ -6266,43 +6310,20 @@ impl Demo {
         self.command_sheet(cx, header, body).into_any_element()
     }
 
-    fn render_note_search_panel(
-        &mut self,
-        _query: String,
-        results: Vec<sheetah_model::frontend::SearchHit>,
-        selected: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_note_search_panel(&mut self, _query: String, cx: &mut Context<Self>) -> AnyElement {
         let primary = cx.theme().colors.primary;
         let primary_foreground = cx.theme().colors.primary_foreground;
         let mut rows: Vec<AnyElement> = Vec::new();
-        if results.is_empty() {
-            rows.push(
-                div()
-                    .text_sm()
-                    .child("No matching notes")
-                    .into_any_element(),
-            );
+        if self.global_search_results.is_empty() {
+            rows.push(div().text_sm().child("No matching notes or cells").into_any_element());
         }
-        let total = results.len();
-        let window = 60usize;
-        let start = selected
-            .saturating_sub(window / 2)
-            .min(total.saturating_sub(window.min(total)));
-        let end = (start + window).min(total);
-        if start > 0 {
-            rows.push(
-                div()
-                    .text_xs()
-                    .px_2()
-                    .child(format!("… {} above", start))
-                    .into_any_element(),
-            );
-        }
-        for (ix, hit) in results.iter().enumerate().skip(start).take(end - start) {
-            let title = hit.title.clone();
+        for (ix, hit) in self.global_search_results.iter().enumerate() {
+            let hit = hit.clone();
+            let badge = match hit.source {
+                sheetah_model::GlobalHitSource::Note => "Note",
+                sheetah_model::GlobalHitSource::Table => "Table",
+            };
             let detail = hit.detail.clone();
-            let id = hit.id.clone();
             rows.push(
                 div()
                     .flex()
@@ -6311,56 +6332,111 @@ impl Demo {
                     .px_2()
                     .py_1()
                     .rounded_sm()
-                    .when(ix == selected, |row| {
+                    .when(ix == self.global_search_selected, |row| {
                         row.bg(primary).text_color(primary_foreground)
                     })
-                    .child(div().text_sm().child(title))
-                    .when(!detail.is_empty(), |row| {
-                        row.child(div().text_xs().child(detail))
-                    })
-                    .id(ElementId::named_usize("note-search-hit", ix))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_xs().child(badge))
+                            .child(div().text_sm().child(hit.title.clone())),
+                    )
+                    .when(!detail.is_empty(), |row| row.child(div().text_xs().child(detail)))
+                    .id(ElementId::named_usize("global-search-hit", ix))
                     .on_click(cx.listener(move |this, _, _window, cx| {
                         cx.stop_propagation();
-                        let notes = this.workspace.notes().clone();
-                        let id = id.clone();
-                        this.run_on_worker(
-                            cx,
-                            async move {
-                                let _ = notes.select_note(id).await;
-                            },
-                            |this, cx, ()| {
-                                this.workspace.notes().cancel_search();
-                                this.sync_note_tab_to_selection(cx);
-                                this.pending_palette_clear = true;
-                                this.show_menu = false;
-                                cx.notify();
-                            },
-                        );
+                        this.open_global_search_hit(hit.clone(), cx);
                     }))
                     .into_any_element(),
             );
         }
-        let header = div()
+        div()
             .flex()
-            .items_center()
+            .flex_col()
             .gap_2()
-            .child(div().flex_1().text_sm().child("Search notes"))
+            .p_2()
+            .rounded_md()
+            .bg(cx.theme().colors.surface)
+            .border_1()
+            .border_color(cx.theme().colors.border)
             .child(
-                Button::new("note-search-close")
-                    .size(ControlSize::Small)
-                    .child("Close")
-                    .on_click(cx.listener(|this, _, _window, cx| {
-                        this.close_note_search(cx);
-                    })),
-            );
-        let body = ScrollView::new("note-search-results")
-            .max_h(px(220.))
-            .child(div().flex().flex_col().gap_1().children(rows));
-        self.command_sheet(cx, header, body).into_any_element()
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().text_sm().child("Search"))
+                    .child(
+                        Button::new("note-search-close")
+                            .size(ControlSize::Small)
+                            .child("Close")
+                            .on_click(cx.listener(|this, _, _window, cx| {
+                                this.close_note_search(cx);
+                            })),
+                    ),
+            )
+            .child(div().text_xs().child("Notes and table cells"))
+            .child(div().flex_1().child(self.palette_field.clone()))
+            .child(
+                ScrollView::new("note-search-results")
+                    .max_h(px(220.))
+                    .child(div().flex().flex_col().gap_1().children(rows)),
+            )
+            .into_any_element()
     }
 
-    /// Shared container for command/options panels (palette, search, steps).
-    /// Input field is rendered at the bottom by `command_sheet`.
+    fn open_global_search_hit(&mut self, hit: sheetah_model::GlobalSearchHit, cx: &mut Context<Self>) {
+        match hit.source {
+            sheetah_model::GlobalHitSource::Note => {
+                if let Some(id) = hit.note_id {
+                    let notes = self.workspace.notes().clone();
+                    self.run_on_worker(
+                        cx,
+                        async move {
+                            let _ = notes.select_note(id).await;
+                        },
+                        |this, cx, ()| {
+                            this.workspace.notes().cancel_search();
+                            this.sync_note_tab_to_selection(cx);
+                            this.pending_palette_clear = true;
+                            this.global_search_results.clear();
+                            this.show_menu = false;
+                            cx.notify();
+                        },
+                    );
+                }
+            }
+            sheetah_model::GlobalHitSource::Table => {
+                if let (Some(table_id), Some(column), Some(row)) = (hit.table_id, hit.column, hit.row) {
+                    let session = self.workspace.spreadsheet().clone();
+                    self.run_on_worker(
+                        cx,
+                        async move {
+                            let _ = session.select_table(table_id).await;
+                            session.select_cell(column, row);
+                        },
+                        |this, cx, ()| {
+                            this.workspace.notes().cancel_search();
+                            this.pending_palette_clear = true;
+                            this.global_search_results.clear();
+                            this.show_menu = false;
+                            if let Some((ix, _)) = this
+                                .tabs
+                                .iter()
+                                .enumerate()
+                                .find(|(_, p)| matches!(p, Pane::Sheet(_)))
+                            {
+                                this.active_tab = ix;
+                            }
+                            cx.notify();
+                        },
+                    );
+                }
+            }
+        }
+    }
+
     fn command_sheet_shell(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
@@ -6439,7 +6515,7 @@ impl Demo {
                 );
             return self.command_sheet(cx, header, div()).into_any_element();
         }
-        let (note_search_active, note_search_results, note_search_selected, note_search_query) =
+        let (note_search_active, _note_search_results, _note_search_selected, note_search_query) =
             self.workspace.notes().with_state(|state| {
                 (
                     state.search_mode.is_some(),
@@ -6449,12 +6525,7 @@ impl Demo {
                 )
             });
         if note_search_active {
-            return self.render_note_search_panel(
-                note_search_query,
-                note_search_results,
-                note_search_selected,
-                cx,
-            );
+            return self.render_note_search_panel(note_search_query, cx);
         }
         if self.file_picker_mode == FilePickerMode::InApp
             && let Some(kind) = self.workspace.spreadsheet().state().path_prompt
