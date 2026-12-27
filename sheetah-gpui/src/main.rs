@@ -7377,20 +7377,14 @@ mod tests {
             }
             ScreenshotState::NotesEditing => {
                 select_note_for_capture(&mut cx, &window, &note_name);
-                // Open the editor, type a sentence, and select its last word so the capture
-                // shows the block cursor, the selection background, and the "edited" status.
+                // Open the editor and type a wikilink to show autocomplete suggestions.
                 let app = window.entity(&cx).expect("screenshot entity");
                 app.update(&mut cx, |this, cx| {
                     this.workspace.notes().start_edit();
                     this.workspace.notes().cursor_to_line(6); // the blank line under the heading
                     this.workspace
                         .notes()
-                        .insert_text("double-check the tent seams ");
-                    for _ in 0..5 {
-                        this.workspace
-                            .notes()
-                            .move_cursor(CursorMovement::Left, true);
-                    }
+                        .insert_text("double-check the tent seams [[Pack");
                     cx.notify();
                 });
                 cx.run_until_parked();
