@@ -6349,7 +6349,7 @@ impl Demo {
                             .child(
                                 div()
                                     .text_sm()
-                                    .child(if is_pinned { "📌" } else { "○" })
+                                    .child(if is_pinned { "●" } else { "○" })
                                     .id(ElementId::named_usize("palette-pin", ix))
                                     .on_click(cx.listener(move |this, _, _window, cx| {
                                         toggle_pin(&mut this.pinned_commands, id);
