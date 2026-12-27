@@ -3357,13 +3357,13 @@ impl Demo {
     }
 
     fn push_nav_history(&mut self) {
-        if let Some(current) = self.tabs.get(self.active_tab).cloned() {
-            if self.nav_back.last() != Some(&current) {
-                self.nav_back.push(current);
-                if self.nav_back.len() > 100 {
-                    let drain = self.nav_back.len() - 100;
-                    self.nav_back.drain(0..drain);
-                }
+        if let Some(current) = self.tabs.get(self.active_tab).cloned()
+            && self.nav_back.last() != Some(&current)
+        {
+            self.nav_back.push(current);
+            if self.nav_back.len() > 100 {
+                let drain = self.nav_back.len() - 100;
+                self.nav_back.drain(0..drain);
             }
         }
         self.nav_forward.clear();
@@ -3966,10 +3966,10 @@ impl Demo {
                 this.sync_shared_tree();
                 this.save_cached_tree_files();
                 // Keep the open file preview in sync with disk (disk is source of truth).
-                if let Some(path) = this.selected.as_ref().map(|s| s.path.clone()) {
-                    if let Some(content) = node_content_by_path(&this.tree, &path) {
-                        this.selected = Some(SelectedFile { path, content });
-                    }
+                if let Some(path) = this.selected.as_ref().map(|s| s.path.clone())
+                    && let Some(content) = node_content_by_path(&this.tree, &path)
+                {
+                    this.selected = Some(SelectedFile { path, content });
                 }
                 cx.notify();
             },
@@ -4812,7 +4812,7 @@ impl Demo {
                         );
                         if result {
                             if let Some(name) = from_path.file_name() {
-                                let to = to_dir.join(&name);
+                                let to = to_dir.join(name);
                                 this.moved_files.push((from_path.clone(), to));
                             }
                             this.rebuild_tree();
@@ -4828,7 +4828,7 @@ impl Demo {
                     move_path_under_dir(&mut self.files, &mut self.extra_dirs, &from, &dest_dir);
                 if result {
                     if let Some(name) = from.file_name() {
-                        let to = dest_dir.join(&name);
+                        let to = dest_dir.join(name);
                         // Best-effort persist for real filesystem paths.
                         let from_abs = self
                             .workspace
@@ -5094,17 +5094,17 @@ impl Demo {
                     el = el.underline().text_color(colors.primary);
                     text_color = Some(colors.primary);
                 }
-                if let Some(task) = line.task {
-                    if matches!(
+                if let Some(task) = line.task
+                    && matches!(
                         task.state,
                         sheetah_model::frontend::TaskState::Done
                             | sheetah_model::frontend::TaskState::Cancelled
-                    ) && text_color.is_none()
-                    {
-                        el = el.text_color(colors.muted_foreground);
-                        if matches!(task.state, sheetah_model::frontend::TaskState::Cancelled) {
-                            el = el.line_through();
-                        }
+                    )
+                    && text_color.is_none()
+                {
+                    el = el.text_color(colors.muted_foreground);
+                    if matches!(task.state, sheetah_model::frontend::TaskState::Cancelled) {
+                        el = el.line_through();
                     }
                 }
                 if let Some(dest) = span.link.as_deref() {
@@ -5403,13 +5403,13 @@ impl Demo {
             state.source.clone()
         };
         let body_offset = state.body_line_offset();
-        let body_only = if raw.starts_with("---\n") {
-            if let Some(end) = raw[4..]
+        let body_only = if let Some(stripped) = raw.strip_prefix("---\n") {
+            if let Some(end) = stripped
                 .find("\n---\n")
-                .map(|i| i + 4 + 5)
-                .or_else(|| raw[4..].find("\n---").map(|i| i + 4 + 4))
+                .map(|i| i + 5)
+                .or_else(|| stripped.find("\n---").map(|i| i + 4))
             {
-                raw[end..].trim_start_matches('\n').to_string()
+                stripped[end..].trim_start_matches('\n').to_string()
             } else {
                 raw.clone()
             }
@@ -8109,17 +8109,13 @@ impl Demo {
             return;
         }
         match key.to_ascii_lowercase().as_str() {
-            "browserback" | "mouseback" | "back" => {
-                if self.navigate_back(cx) {
-                    cx.stop_propagation();
-                    return;
-                }
+            "browserback" | "mouseback" | "back" if self.navigate_back(cx) => {
+                cx.stop_propagation();
+                return;
             }
-            "browserforward" | "mouseforward" | "forward" => {
-                if self.navigate_forward(cx) {
-                    cx.stop_propagation();
-                    return;
-                }
+            "browserforward" | "mouseforward" | "forward" if self.navigate_forward(cx) => {
+                cx.stop_propagation();
+                return;
             }
             _ => {}
         }
