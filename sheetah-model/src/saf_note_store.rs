@@ -558,6 +558,28 @@ impl NoteStore for SafNoteStore {
         Ok(None)
     }
 
+    async fn move_note(&mut self, uid: &NoteUid, dest_dir: &str) -> Result<ParsedNote> {
+        if self.cache.lock().expect("saf notes cache lock").is_none() {
+            let _ = self.list_notes().await?;
+        }
+        let cached = self.cache.lock().expect("saf notes cache lock").clone().unwrap_or_default();
+        let Some(entry) = cached.into_iter().find(|n| n.summary.id.uid == *uid) else {
+            return Err(SheetahError::NoteNotFound(*uid));
+        };
+        let moved = self.store.move_doc(&self.tree_uri, &entry.uri, dest_dir).await?;
+        let source = self.store.read_doc(&moved.uri).await?;
+        let mut parsed = parse_note(entry.summary.id.name.as_str(), &source)?;
+        parsed.bind_uid(*uid);
+        if let Some(c) = self.cache.lock().expect("saf notes cache lock").as_mut() {
+            if let Some(n) = c.iter_mut().find(|n| n.summary.id.uid == *uid) {
+                n.uri = moved.uri.clone();
+                n.summary.title = moved.path.strip_suffix(".md").unwrap_or(&moved.path).to_string();
+            }
+        }
+        self.save_disk_cache(&self.cache.lock().expect("saf notes cache lock").clone().unwrap_or_default());
+        Ok(parsed)
+    }
+
     async fn backlinks(&self, _uid: &NoteUid) -> Result<Vec<NoteSummary>> {
         // Lazy listing keeps opens fast on large SAF vaults; backlink
         // indexing becomes a background task instead of a per-open scan.
