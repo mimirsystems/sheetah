@@ -91,5 +91,13 @@
   "notes.status.bookmarked": "bookmarked",
   "notes.status.bookmark_removed": "bookmark removed",
   "notes.status.pinned": "pinned",
-  "notes.status.unpinned": "unpinned"
+  "notes.status.unpinned": "unpinned",
+  "cmd.workspace.refresh.label": "Refresh from disk",
+  "cmd.notes.search.label": "Search notes",
+  "cmd.file.move.label": "Move file/folder",
+  "cmd.file.new_folder.label": "New folder",
+  "cmd.file.rename.label": "Rename file/folder",
+  "cmd.file.duplicate.label": "Duplicate file/note",
+  "cmd.file.delete_folder.label": "Delete folder…",
+  "cmd.file.collapse_all.label": "Collapse all folders"
 }
