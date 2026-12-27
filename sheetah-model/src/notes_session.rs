@@ -2383,6 +2383,9 @@ impl<S: NoteStore> NotesSession<S> {
                 Ok(())
             }
             Err(error) => {
+                if error.to_string().contains("move not supported") {
+                    return Err(error);
+                }
                 self.apply_error(expected, &error);
                 Err(error)
             }

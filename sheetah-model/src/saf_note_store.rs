@@ -331,14 +331,17 @@ impl NoteStore for SafNoteStore {
     async fn list_notes(&self) -> Result<Vec<NoteSummary>> {
         let cached = self.cache.lock().expect("saf notes cache lock").clone();
         let docs_cached = self.docs_cache.lock().expect("saf docs cache lock").clone();
+        eprintln!("sheetah: list_notes cache={} docs_cache={} disk={:?}", cached.is_some(), docs_cached.is_some(), self.disk_cache_path);
         if let (Some(cached), Some(_)) = (&cached, &docs_cached) {
             return Ok(cached.into_iter().map(|n| n.summary.clone()).collect());
         }
         if cached.is_none() {
             if let Some(disk) = self.load_disk_cache() {
                 *self.cache.lock().expect("saf notes cache lock") = Some(disk.clone());
-                *self.docs_cache.lock().expect("saf docs cache lock") = Some(Vec::new());
+                *self.docs_cache.lock().expect("saf notes cache lock") = Some(Vec::new());
                 return Ok(disk.into_iter().map(|n| n.summary).collect());
+            } else {
+                eprintln!("sheetah: SAF disk cache miss path={:?}", self.disk_cache_path);
             }
         }
         let previous = cached.clone().unwrap_or_default();
