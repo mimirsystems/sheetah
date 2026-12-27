@@ -188,7 +188,7 @@ jobs:
     # set must compile/pass on its own; workspace feature unification must not
     # hide a broken platform set (e.g. Parallax memory-only on Android).
     - name: Run backend feature matrix
-      if: steps.changes.outputs.code == 'true' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+      if: steps.changes.outputs.code == 'true'
       run: |
         cargo test -p sheetah-model --no-default-features --features backend-memory --locked
         cargo test -p sheetah-model --no-default-features --features backend-sqlite --locked

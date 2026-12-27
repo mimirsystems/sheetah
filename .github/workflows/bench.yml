@@ -9,11 +9,16 @@ on:
       - "Cargo.lock"
       - "Cargo.toml"
       - ".github/workflows/bench.yml"
-  # Benches are expensive (~11 min) and advisory, so branches no longer pay
-  # for them: they run on the merge group (the exact state about to land)
-  # and on push to main. The merge_group event supports only branch
-  # filters, so relevance is detected inside the job instead of by a
-  # trigger paths filter.
+  pull_request:
+    paths:
+      - "sheetah-model/**"
+      - "scripts/check_bench_regression.py"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - ".github/workflows/bench.yml"
+  # Benches also run on PRs (bench-relevant paths), the merge group (exact
+  # state about to land), and on push to main. The merge_group event supports
+  # only branch filters, so relevance is detected inside the job for that case.
   merge_group:
   workflow_dispatch:
 
@@ -53,6 +58,9 @@ jobs:
           if [ "${{ github.event_name }}" = "merge_group" ]; then
             base="${{ github.event.merge_group.base_sha }}"
             head="${{ github.event.merge_group.head_sha }}"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
           else
             base="${{ github.event.before }}"
             head="${{ github.sha }}"
