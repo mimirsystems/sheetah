@@ -6205,12 +6205,12 @@ impl Demo {
                             })),
                     ),
             )
-            .child(div().flex_1().child(self.palette_field.clone()))
             .child(
                 ScrollView::new("note-search-results")
                     .max_h(px(220.))
                     .child(div().flex().flex_col().gap_1().children(rows)),
             )
+            .child(div().flex_1().child(self.palette_field.clone()))
             .into_any_element()
     }
 
