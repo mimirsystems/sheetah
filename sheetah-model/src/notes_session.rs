@@ -2259,7 +2259,23 @@ impl<S: NoteStore> NotesSession<S> {
         let title = state
             .wikilink_suggestions
             .get(state.wikilink_selected)
-            .map(|n| n.title.clone())
+            .map(|n| {
+                let q = query.trim();
+                let mut best: Option<(i64, String)> = None;
+                for candidate in std::iter::once(n.title.as_str())
+                    .chain(n.aliases.iter().map(String::as_str))
+                    .chain(std::iter::once(n.id.as_str()))
+                {
+                    if let Some(score) =
+                        crate::note_search::fuzzy_score(q, candidate).map(i64::from)
+                    {
+                        if best.as_ref().is_none_or(|(b, _)| score > *b) {
+                            best = Some((score, candidate.to_owned()));
+                        }
+                    }
+                }
+                best.map(|(_, s)| s).unwrap_or_else(|| n.title.clone())
+            })
             .unwrap_or_else(|| query.trim().to_owned());
         if title.is_empty() {
             return;

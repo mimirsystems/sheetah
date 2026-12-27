@@ -85,12 +85,13 @@ SHEETAH_UPDATE_GOLDENS=1 cargo test -p sheetah-gpui golden_screenshots_match_com
 
 ## Notes editor
 
-![GPUI notes editor with a block cursor and selection](screenshots/notes-editing.png)
+![GPUI notes editor with wikilink autocomplete](screenshots/notes-editing.png)
 
 There is one notes surface (live preview): the body stays pretty-rendered except the
 cursor/selection lines, which show raw source. Clicking any line puts the cursor there (that
 line flips to source); clicking a pretty link follows it. Arrows, Home, and End move the
-cursor; Shift extends the selection. The block cursor and selection background render inline,
+cursor; Shift extends the selection. Typing `[[` opens model-backed wikilink autocomplete
+(title/alias suggestions; Tab accepts, Up/Down selects; Tab on no match inserts the link).
 Enter inserts a newline, and Ctrl+S saves, Ctrl+V pastes, Ctrl+A selects all, Ctrl+Z/Y undo
 and redo. The status line marks unsaved drafts (`edited`). Seeded from the same
 temporary vault as the notes view; the seeded notes carry a fixed `uid:` frontmatter line so
