@@ -35,9 +35,6 @@ jobs:
   bench:
     name: benchmark regression check
     runs-on: ubuntu-latest
-    # Non-blocking: reports signal without blocking merges. Do not add this
-    # workflow/job as a required branch protection check.
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v7
