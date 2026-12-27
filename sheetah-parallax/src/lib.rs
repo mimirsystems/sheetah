@@ -2445,29 +2445,16 @@ impl Demo {
             PathPrompt::ImportCsv => ("Import CSV: choose a file", FsBrowserAction::Import),
             PathPrompt::ExportCsv => ("Export CSV: choose a folder", FsBrowserAction::Export),
         };
-        let colors = cx.theme().colors;
-        div()
+        let header = div().text_sm().px_2().py_1().child(title);
+        let body = div()
+            .id("fs-browser-scroll")
+            .h(px(190.))
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_1()
-            .p_1()
-            .border_1()
-            .rounded_md()
-            .bg(colors.background)
-            .border_color(colors.border)
-            .text_sm()
-            .max_h(px(320.))
-            .child(div().text_sm().px_2().py_1().child(title))
-            .child(
-                div()
-                    .id("fs-browser-scroll")
-                    .h(px(190.))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(self.fs_browser_rows(cx, action)),
-            )
+            .children(self.fs_browser_rows(cx, action));
+        self.command_sheet_no_input(cx, header, body)
             .into_any_element()
     }
 
@@ -4740,38 +4727,22 @@ impl Demo {
         }
         let progress = format!("{} - step {}", flow.title, flow.answers.len() + 1);
         let prompt = flow.prompt.clone();
-        div()
+        let header = div()
             .flex()
             .flex_col()
             .gap_1()
-            .p_1()
-            .border_1()
-            .rounded_md()
-            .bg(cx.theme().colors.background)
-            .border_color(cx.theme().colors.border)
-            .text_sm()
-            .max_h(px(320.))
             .child(div().text_sm().text_color(primary).child(progress))
-            .child(div().text_sm().child(prompt))
-            .child(
-                div()
-                    .id("palette-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(rows),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().child(self.palette_field.clone())),
-            )
-            .into_any_element()
+            .child(div().text_sm().child(prompt));
+        let body = div()
+            .id("palette-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(rows);
+        self.command_sheet(cx, header, body).into_any_element()
     }
 
     /// Move the `move_from` source under `dest_dir` (a folder path);
@@ -6271,34 +6242,19 @@ impl Demo {
                 .children(browser_rows)
                 .into_any_element()
         };
-        div()
+        let header = div()
+            .text_sm()
+            .px_2()
+            .py_1()
+            .child(format!("{}: {}", step.title, step.prompt));
+        let body = div()
             .flex()
             .flex_col()
             .gap_1()
-            .p_1()
-            .border_1()
-            .rounded_md()
-            .bg(cx.theme().colors.background)
-            .border_color(cx.theme().colors.border)
-            .text_sm()
-            .max_h(px(320.))
-            .child(
-                div()
-                    .text_sm()
-                    .px_2()
-                    .py_1()
-                    .child(format!("{}: {}", step.title, step.prompt)),
-            )
+            .min_h_0()
             .child(rows_container)
-            .child(browser_panel)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().child(self.palette_field.clone())),
-            )
-            .into_any_element()
+            .child(browser_panel);
+        self.command_sheet(cx, header, body).into_any_element()
     }
 
     fn render_note_search_panel(
@@ -6375,37 +6331,68 @@ impl Demo {
                     .into_any_element(),
             );
         }
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().flex_1().text_sm().child("Search notes"))
+            .child(
+                Button::new("note-search-close")
+                    .size(ControlSize::Small)
+                    .child("Close")
+                    .on_click(cx.listener(|this, _, _window, cx| {
+                        this.close_note_search(cx);
+                    })),
+            );
+        let body = ScrollView::new("note-search-results")
+            .max_h(px(220.))
+            .child(div().flex().flex_col().gap_1().children(rows));
+        self.command_sheet(cx, header, body).into_any_element()
+    }
+
+    /// Shared container for command/options panels (palette, search, steps).
+    /// Input field is rendered at the bottom by `command_sheet`.
+    fn command_sheet_shell(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_2()
-            .rounded_md()
-            .bg(cx.theme().colors.surface)
+            .gap_1()
+            .p_1()
             .border_1()
+            .rounded_md()
+            .bg(cx.theme().colors.background)
             .border_color(cx.theme().colors.border)
+            .text_sm()
+            .max_h(px(320.))
+    }
+
+    /// Shared command/options layout: header, scrollable body, then input at bottom.
+    fn command_sheet(
+        &self,
+        cx: &mut Context<Self>,
+        header: impl IntoElement,
+        body: impl IntoElement,
+    ) -> Div {
+        self.command_sheet_shell(cx)
+            .child(header)
+            .child(body)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().text_sm().child("Search notes"))
-                    .child(
-                        Button::new("note-search-close")
-                            .size(ControlSize::Small)
-                            .child("Close")
-                            .on_click(cx.listener(|this, _, _window, cx| {
-                                this.close_note_search(cx);
-                            })),
-                    ),
+                    .child(div().flex_1().child(self.palette_field.clone())),
             )
-            .child(
-                ScrollView::new("note-search-results")
-                    .max_h(px(220.))
-                    .child(div().flex().flex_col().gap_1().children(rows)),
-            )
-            .child(div().flex_1().child(self.palette_field.clone()))
-            .into_any_element()
+    }
+
+    /// Shared command/options layout without a text field (click-only panels).
+    fn command_sheet_no_input(
+        &self,
+        cx: &mut Context<Self>,
+        header: impl IntoElement,
+        body: impl IntoElement,
+    ) -> Div {
+        self.command_sheet_shell(cx).child(header).child(body)
     }
 
     fn palette_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -6414,46 +6401,34 @@ impl Demo {
             .spreadsheet()
             .with_state(|s| s.tag_filter_editing)
         {
-            return div()
+            let header = div()
                 .flex()
-                .flex_col()
+                .items_center()
                 .gap_2()
-                .p_2()
-                .rounded_md()
-                .bg(cx.theme().colors.surface)
-                .border_1()
-                .border_color(cx.theme().colors.border)
+                .child(div().flex_1().text_sm().child("Filter tables by tag"))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().flex_1().text_sm().child("Filter tables by tag"))
-                        .child(
-                            Button::new("tag-filter-apply")
-                                .size(ControlSize::Small)
-                                .child("Apply")
-                                .on_click(cx.listener(|this, _, _window, cx| {
-                                    this.dispatch_command(Command::Commit, cx, |this, cx| {
-                                        this.pending_palette_clear = true;
-                                        cx.notify();
-                                    });
-                                })),
-                        )
-                        .child(
-                            Button::new("tag-filter-cancel")
-                                .size(ControlSize::Small)
-                                .child("Cancel")
-                                .on_click(cx.listener(|this, _, _window, cx| {
-                                    this.dispatch_command(Command::Cancel, cx, |this, cx| {
-                                        this.pending_palette_clear = true;
-                                        cx.notify();
-                                    });
-                                })),
-                        ),
+                    Button::new("tag-filter-apply")
+                        .size(ControlSize::Small)
+                        .child("Apply")
+                        .on_click(cx.listener(|this, _, _window, cx| {
+                            this.dispatch_command(Command::Commit, cx, |this, cx| {
+                                this.pending_palette_clear = true;
+                                cx.notify();
+                            });
+                        })),
                 )
-                .child(div().flex_1().child(self.palette_field.clone()))
-                .into_any_element();
+                .child(
+                    Button::new("tag-filter-cancel")
+                        .size(ControlSize::Small)
+                        .child("Cancel")
+                        .on_click(cx.listener(|this, _, _window, cx| {
+                            this.dispatch_command(Command::Cancel, cx, |this, cx| {
+                                this.pending_palette_clear = true;
+                                cx.notify();
+                            });
+                        })),
+                );
+            return self.command_sheet(cx, header, div()).into_any_element();
         }
         let (note_search_active, note_search_results, note_search_selected, note_search_query) =
             self.workspace.notes().with_state(|state| {
@@ -6591,38 +6566,16 @@ impl Demo {
                 }
             }
         }
-        div()
+        let body = div()
+            .id("palette-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_1()
-            .p_1()
-            .border_1()
-            .rounded_md()
-            .bg(cx.theme().colors.background)
-            .border_color(cx.theme().colors.border)
-            .text_sm()
-            // Candidates (options) first, scrolling; the input field sits
-            // below them and stays visible; then status bar + keyboard.
-            .max_h(px(320.))
-            .child(div().text_xs().px_2().child(title))
-            .child(
-                div()
-                    .id("palette-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(rows),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().child(self.palette_field.clone())),
-            )
+            .children(rows);
+        self.command_sheet(cx, div().text_xs().px_2().child(title), body)
             .into_any_element()
     }
 
