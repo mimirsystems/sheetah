@@ -181,17 +181,17 @@ pub fn notes_key_action(
             },
         },
         NotesInputMode::Editing => {
-            let has_wikilink =
-                state.wikilink_query.is_some() && !state.wikilink_suggestions.is_empty();
+            let has_wikilink = state.wikilink_query.is_some();
+            let has_wikilink_suggestions = has_wikilink && !state.wikilink_suggestions.is_empty();
             match key {
                 "enter" => NotesKeyAction::Command(NotesCommand::InsertText("\n".to_owned())),
                 "escape" => NotesKeyAction::Command(NotesCommand::CancelEdit),
                 "backspace" => NotesKeyAction::Command(NotesCommand::Backspace),
                 "delete" => NotesKeyAction::Command(NotesCommand::DeleteForward),
-                "up" if has_wikilink && !shift => {
+                "up" if has_wikilink_suggestions && !shift => {
                     NotesKeyAction::Command(NotesCommand::MoveWikilinkSuggestion(-1))
                 }
-                "down" if has_wikilink && !shift => {
+                "down" if has_wikilink_suggestions && !shift => {
                     NotesKeyAction::Command(NotesCommand::MoveWikilinkSuggestion(1))
                 }
                 "up" => NotesKeyAction::Command(NotesCommand::MoveCursor {

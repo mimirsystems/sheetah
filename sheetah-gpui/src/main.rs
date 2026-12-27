@@ -4863,7 +4863,7 @@ impl SheetahApp {
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("No matching notes")
+                        .child("No matches (Tab inserts link)")
                         .into_any_element(),
                 );
             }
