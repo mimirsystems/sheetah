@@ -888,7 +888,7 @@ pub fn notes_status_line(state: &NotesState) -> String {
             })
             .collect();
         if names.is_empty() {
-            line.push_str(&format!(" — [[{}]] (no matches)", query));
+            line.push_str(&format!(" — [[{}]] (no matches, Tab inserts link)", query));
         } else {
             line.push_str(&format!(" — [[{}]] {}", query, names.join(" ")));
         }

@@ -5714,7 +5714,7 @@ impl Demo {
                     div()
                         .px_2()
                         .py_1()
-                        .child("No matching notes")
+                        .child("No matches (Tab inserts link)")
                         .into_any_element(),
                 );
             }

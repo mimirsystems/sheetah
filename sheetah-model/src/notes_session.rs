@@ -2253,16 +2253,17 @@ impl<S: NoteStore> NotesSession<S> {
         if !state.editing {
             return;
         }
-        let Some(_query) = state.wikilink_query.clone() else {
+        let Some(query) = state.wikilink_query.clone() else {
             return;
         };
-        let Some(selected) = state
+        let title = state
             .wikilink_suggestions
             .get(state.wikilink_selected)
-            .cloned()
-        else {
+            .map(|n| n.title.clone())
+            .unwrap_or_else(|| query.trim().to_owned());
+        if title.is_empty() {
             return;
-        };
+        }
         let cursor = state.cursor;
         let upto_end =
             byte_offset(&state.draft, char_offset(&state.draft, cursor)).min(state.draft.len());
@@ -2275,9 +2276,9 @@ impl<S: NoteStore> NotesSession<S> {
         let replace_end = replace_start + after.len();
         let needs_close = !state.draft[replace_end..].starts_with("]]");
         let insert = if needs_close {
-            format!("{}]]", selected.title)
+            format!("{}]]", title)
         } else {
-            selected.title.clone()
+            title
         };
         let snapshot = EditorSnapshot::of(&state);
         state
