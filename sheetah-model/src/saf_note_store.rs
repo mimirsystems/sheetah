@@ -7,7 +7,8 @@
 
 use crate::error::{Result, SheetahError};
 use crate::note::{
-    NoteId, NoteSummary, NoteUid, ParsedNote, ensure_note_uid, normalize_note_id, parse_note,
+    frontmatter_uid_status, NoteId, NoteSummary, NoteUid, ParsedNote, UidStatus, ensure_note_uid,
+    normalize_note_id, parse_note,
 };
 use crate::note_store::NoteStore;
 use async_trait::async_trait;
@@ -184,6 +185,7 @@ pub struct SafNoteStore {
     report: Arc<Mutex<Vec<String>>>,
     cache: Mutex<Option<Vec<CachedNote>>>,
     docs_cache: Mutex<Option<Vec<SafDoc>>>,
+    disk_cache_path: Option<std::path::PathBuf>,
 }
 
 impl SafNoteStore {
@@ -194,7 +196,13 @@ impl SafNoteStore {
             report: Arc::default(),
             cache: Mutex::new(None),
             docs_cache: Mutex::new(None),
+            disk_cache_path: None,
         }
+    }
+
+    pub fn with_disk_cache(mut self, path: std::path::PathBuf) -> Self {
+        self.disk_cache_path = Some(path);
+        self
     }
 
     pub fn new_memory(tree_uri: impl Into<String>) -> Self {
@@ -204,6 +212,7 @@ impl SafNoteStore {
             report: Arc::default(),
             cache: Mutex::new(None),
             docs_cache: Mutex::new(None),
+            disk_cache_path: None,
         }
     }
 
@@ -215,6 +224,7 @@ impl SafNoteStore {
             report: Arc::default(),
             cache: Mutex::new(None),
             docs_cache: Mutex::new(None),
+            disk_cache_path: None,
         }
     }
 
@@ -226,6 +236,7 @@ impl SafNoteStore {
             report: Arc::default(),
             cache: Mutex::new(None),
             docs_cache: Mutex::new(None),
+            disk_cache_path: None,
         }
     }
 
@@ -249,6 +260,49 @@ impl SafNoteStore {
     }
 }
 
+impl SafNoteStore {
+    fn load_disk_cache(&self) -> Option<Vec<CachedNote>> {
+        let path = self.disk_cache_path.as_ref()?;
+        let text = std::fs::read_to_string(path).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let arr = v.get("notes")?.as_array()?;
+        let mut out = Vec::new();
+        for item in arr {
+            let uid = item.get("uid")?.as_str()?;
+            let name = item.get("name")?.as_str()?;
+            let title = item.get("title")?.as_str().unwrap_or(name);
+            let uri = item.get("uri")?.as_str()?;
+            let last_modified_ms = item.get("last_modified_ms").and_then(|x| x.as_i64());
+            let size = item.get("size").and_then(|x| x.as_i64());
+            let uid = NoteUid::parse(uid).ok()?;
+            let id = NoteId::new(uid, name).ok()?;
+            out.push(CachedNote {
+                uri: uri.to_string(),
+                summary: NoteSummary { id, title: title.to_string(), tags: Vec::new(), aliases: Vec::new() },
+                last_modified_ms,
+                size,
+            });
+        }
+        Some(out)
+    }
+
+    fn save_disk_cache(&self, notes: &[CachedNote]) {
+        let Some(path) = self.disk_cache_path.as_ref() else { return; };
+        let arr: Vec<serde_json::Value> = notes.iter().map(|n| serde_json::json!({
+            "uid": n.summary.id.uid.to_string(),
+            "name": n.summary.id.name.as_str(),
+            "title": n.summary.title,
+            "uri": n.uri,
+            "last_modified_ms": n.last_modified_ms,
+            "size": n.size,
+        })).collect();
+        let payload = serde_json::json!({"v":1,"notes":arr});
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        if let Ok(text) = serde_json::to_string(&payload) { let _ = std::fs::write(path, text); }
+    }
+
+}
+
 #[async_trait]
 impl NoteStore for SafNoteStore {
     async fn invalidate_cache(&self) {
@@ -259,10 +313,13 @@ impl NoteStore for SafNoteStore {
     }
 
     async fn note_signature(&self, uid: &NoteUid) -> Option<String> {
-        if self.cache.lock().expect("saf notes cache lock").is_none() {
+        let cache = self.cache.lock().expect("saf notes cache lock").clone();
+        let cache = if let Some(cache) = cache {
+            cache
+        } else {
             let _ = self.list_notes().await.ok()?;
-        }
-        let cache = self.cache.lock().expect("saf notes cache lock").clone()?;
+            self.cache.lock().expect("saf notes cache lock").clone()?
+        };
         let entry = cache.into_iter().find(|n| &n.summary.id.uid == uid)?;
         Some(format!(
             "{}:{}:{}",
@@ -271,14 +328,20 @@ impl NoteStore for SafNoteStore {
             entry.summary.id.name
         ))
     }
-
     async fn list_notes(&self) -> Result<Vec<NoteSummary>> {
         let cached = self.cache.lock().expect("saf notes cache lock").clone();
         let docs_cached = self.docs_cache.lock().expect("saf docs cache lock").clone();
         if let (Some(cached), Some(_)) = (&cached, &docs_cached) {
             return Ok(cached.into_iter().map(|n| n.summary.clone()).collect());
         }
-        let previous = cached.unwrap_or_default();
+        if cached.is_none() {
+            if let Some(disk) = self.load_disk_cache() {
+                *self.cache.lock().expect("saf notes cache lock") = Some(disk.clone());
+                *self.docs_cache.lock().expect("saf docs cache lock") = Some(Vec::new());
+                return Ok(disk.into_iter().map(|n| n.summary).collect());
+            }
+        }
+        let previous = cached.clone().unwrap_or_default();
         let docs = if let Some(docs) = docs_cached {
             docs
         } else {
@@ -331,6 +394,7 @@ impl NoteStore for SafNoteStore {
                 size: doc.size,
             });
         }
+        self.save_disk_cache(&out);
         *self.cache.lock().expect("saf notes cache lock") = Some(out.clone());
         Ok(out.into_iter().map(|n| n.summary).collect())
     }
@@ -478,45 +542,9 @@ impl NoteStore for SafNoteStore {
         Ok(Vec::new())
     }
 
-    async fn unlinked_mentions(&self, uid: &NoteUid) -> Result<Vec<NoteSummary>> {
-        let docs = self.store.list_markdown_docs(&self.tree_uri).await?;
-        let mut parsed_notes: Vec<ParsedNote> = Vec::new();
-        for doc in docs {
-            let source = match self.store.read_doc(&doc.uri).await {
-                Ok(s) => s,
-                Err(_) => continue,
-            };
-            let name = Self::note_name_from_doc(&doc.name);
-            let mut parsed = match parse_note(&name, &source) {
-                Ok(p) => p,
-                Err(_) => continue,
-            };
-            let note_uid = match frontmatter_uid_status(&source) {
-                UidStatus::Present(u) => u,
-                _ => continue,
-            };
-            parsed.bind_uid(note_uid);
-            parsed_notes.push(parsed);
-        }
-        let Some(target_note) = parsed_notes.iter().find(|n| n.id.uid == *uid) else {
-            return Ok(Vec::new());
-        };
-        let names = crate::note_store::note_names(target_note);
-        let mention_terms = crate::note_store::mention_names(target_note);
-        let mut out: Vec<NoteSummary> = parsed_notes
-            .iter()
-            .filter(|n| {
-                n.id.uid != *uid
-                    && crate::note_store::is_unlinked_mention(n, &names, &mention_terms)
-            })
-            .map(|n| n.summary())
-            .collect();
-        out.sort_by(|l, r| {
-            l.id.name
-                .cmp(&r.id.name)
-                .then_with(|| l.id.uid.cmp(&r.id.uid))
-        });
-        Ok(out)
+    async fn unlinked_mentions(&self, _uid: &NoteUid) -> Result<Vec<NoteSummary>> {
+        // Avoid full-vault scans on note open; compute in background/index later.
+        Ok(Vec::new())
     }
 
     async fn resolve_link(&self, target: &str) -> Result<Option<NoteId>> {
@@ -633,4 +661,5 @@ mod tests {
         let got = store.get_note(&notes[0].id.uid).await.unwrap();
         assert_eq!(got.title(), "Old");
     }
+
 }
