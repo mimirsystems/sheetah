@@ -10,15 +10,10 @@ on:
       - "Cargo.toml"
       - ".github/workflows/bench.yml"
   pull_request:
-    paths:
-      - "sheetah-model/**"
-      - "scripts/check_bench_regression.py"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - ".github/workflows/bench.yml"
-  # Benches also run on PRs (bench-relevant paths), the merge group (exact
-  # state about to land), and on push to main. The merge_group event supports
-  # only branch filters, so relevance is detected inside the job for that case.
+  # Benches run on every PR/merge group so the required status is always
+  # reported, but short-circuit when no bench-relevant files changed. The
+  # merge_group event supports only branch filters, so relevance is detected
+  # inside the job for that case.
   merge_group:
   workflow_dispatch:
 
@@ -40,9 +35,6 @@ jobs:
   bench:
     name: benchmark regression check
     runs-on: ubuntu-latest
-    # Non-blocking: reports signal without blocking merges. Do not add this
-    # workflow/job as a required branch protection check.
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v7
