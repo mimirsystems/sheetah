@@ -888,11 +888,14 @@ fn bench_startup_paths(c: &mut Criterion) {
                     let mut s = store.write().await;
                     for i in 0..500 {
                         let id = NoteId::new(NoteUid::new(), format!("note-{i}")).unwrap();
-                        let body = format!("# Note {i}\n\nBody text {i} with some searchable content.");
+                        let body =
+                            format!("# Note {i}\n\nBody text {i} with some searchable content.");
                         s.put_note(&id, body).await.unwrap();
                     }
                 }
-                let session = sheetah_model::frontend::NotesSession::opened(store).await.unwrap();
+                let session = sheetah_model::frontend::NotesSession::opened(store)
+                    .await
+                    .unwrap();
                 black_box(session.state().notes.len());
             });
         });
@@ -918,21 +921,36 @@ fn bench_startup_paths(c: &mut Criterion) {
         b.iter(|| {
             runtime.block_on(async {
                 let _ = std::fs::remove_file(&cache);
-                let session = sheetah_model::frontend::NotesSession::opened(store.clone()).await.unwrap();
-                session.warm_search_index_with_disk_cache(&|_, _| {}, Some(cache.clone())).await.unwrap();
+                let session = sheetah_model::frontend::NotesSession::opened(store.clone())
+                    .await
+                    .unwrap();
+                session
+                    .warm_search_index_with_disk_cache(&|_, _| {}, Some(cache.clone()))
+                    .await
+                    .unwrap();
             });
         });
     });
     // warm once to create cache
     runtime.block_on(async {
-        let session = sheetah_model::frontend::NotesSession::opened(store.clone()).await.unwrap();
-        session.warm_search_index_with_disk_cache(&|_, _| {}, Some(cache.clone())).await.unwrap();
+        let session = sheetah_model::frontend::NotesSession::opened(store.clone())
+            .await
+            .unwrap();
+        session
+            .warm_search_index_with_disk_cache(&|_, _| {}, Some(cache.clone()))
+            .await
+            .unwrap();
     });
     c.bench_function("search warm index hot disk cache (500 notes)", |b| {
         b.iter(|| {
             runtime.block_on(async {
-                let session = sheetah_model::frontend::NotesSession::opened(store.clone()).await.unwrap();
-                session.warm_search_index_with_disk_cache(&|_, _| {}, Some(cache.clone())).await.unwrap();
+                let session = sheetah_model::frontend::NotesSession::opened(store.clone())
+                    .await
+                    .unwrap();
+                session
+                    .warm_search_index_with_disk_cache(&|_, _| {}, Some(cache.clone()))
+                    .await
+                    .unwrap();
             });
         });
     });

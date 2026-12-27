@@ -689,9 +689,10 @@ impl<S: NoteStore> NotesSession<S> {
         match result {
             Ok((note, view)) => {
                 self.try_apply(expected, |state| {
-                    let same_note = state.selected.as_ref().is_some_and(|id| {
-                        id.uid == note.id.uid || id.name == note.id.name
-                    });
+                    let same_note = state
+                        .selected
+                        .as_ref()
+                        .is_some_and(|id| id.uid == note.id.uid || id.name == note.id.name);
                     let empty_reload = note.body.trim().is_empty()
                         && same_note
                         && !state.displayed_source().trim().is_empty();
@@ -881,7 +882,8 @@ impl<S: NoteStore> NotesSession<S> {
                                         state.status = "ready".to_owned();
                                     }
                                 } else {
-                                    state.status = "kept previous content (empty reload)".to_owned();
+                                    state.status =
+                                        "kept previous content (empty reload)".to_owned();
                                 }
                             }
                             None => {
@@ -1543,8 +1545,13 @@ impl<S: NoteStore> NotesSession<S> {
             let cache = self.search_cache.lock().expect("search cache lock");
             cache.as_ref().is_some_and(|cache| {
                 cache.summaries.len() == summaries.len()
-                    && cache.summaries.iter().all(|a| summaries.iter().any(|b| a.id.uid == b.id.uid))
-                    && summaries.iter().all(|b| cache.summaries.iter().any(|a| a.id.uid == b.id.uid))
+                    && cache
+                        .summaries
+                        .iter()
+                        .all(|a| summaries.iter().any(|b| a.id.uid == b.id.uid))
+                    && summaries
+                        .iter()
+                        .all(|b| cache.summaries.iter().any(|a| a.id.uid == b.id.uid))
             })
         };
         if !fresh {
@@ -1620,8 +1627,7 @@ impl<S: NoteStore> NotesSession<S> {
     where
         S: Send + Sync + 'static,
     {
-        self.warm_search_index_with_disk_cache(progress, None)
-            .await
+        self.warm_search_index_with_disk_cache(progress, None).await
     }
 
     pub async fn warm_search_index_with_disk_cache(
@@ -1638,7 +1644,10 @@ impl<S: NoteStore> NotesSession<S> {
             + 1;
         let (mut notes, selected_uid) = {
             let state = self.state.lock().expect("notes state lock");
-            (state.notes.clone(), state.selected.as_ref().map(|id| id.uid))
+            (
+                state.notes.clone(),
+                state.selected.as_ref().map(|id| id.uid),
+            )
         };
         let total = notes.len();
         if total == 0 {
@@ -1655,8 +1664,13 @@ impl<S: NoteStore> NotesSession<S> {
             let cache = self.search_cache.lock().expect("search cache lock");
             if let Some(cache) = cache.as_ref() {
                 let same = cache.summaries.len() == notes.len()
-                    && cache.summaries.iter().all(|a| notes.iter().any(|b| a.id.uid == b.id.uid))
-                    && notes.iter().all(|b| cache.summaries.iter().any(|a| a.id.uid == b.id.uid));
+                    && cache
+                        .summaries
+                        .iter()
+                        .all(|a| notes.iter().any(|b| a.id.uid == b.id.uid))
+                    && notes
+                        .iter()
+                        .all(|b| cache.summaries.iter().any(|a| a.id.uid == b.id.uid));
                 if same {
                     progress(total, total);
                     return Ok(());
@@ -1677,7 +1691,10 @@ impl<S: NoteStore> NotesSession<S> {
             && let Ok(text) = tokio::fs::read_to_string(path).await
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
         {
-            eprintln!("sheetah: checking index cache manifest for {} notes", notes.len());
+            eprintln!(
+                "sheetah: checking index cache manifest for {} notes",
+                notes.len()
+            );
             let manifest_ok = v
                 .get("manifest")
                 .and_then(|m| m.as_array())
@@ -1686,23 +1703,22 @@ impl<S: NoteStore> NotesSession<S> {
                         && saved.iter().all(|m| {
                             let uid = m.get("uid").and_then(|x| x.as_str()).unwrap_or("");
                             let name = m.get("name").and_then(|x| x.as_str()).unwrap_or("");
-                            notes.iter().any(|n| {
-                                n.id.uid.to_string() == uid && n.id.name.as_str() == name
-                            })
+                            notes
+                                .iter()
+                                .any(|n| n.id.uid.to_string() == uid && n.id.name.as_str() == name)
                         })
                         && notes.iter().all(|n| {
                             let uid = n.id.uid.to_string();
-                            saved
-                                .iter()
-                                .any(|m| m.get("uid").and_then(|x| x.as_str()) == Some(uid.as_str()))
+                            saved.iter().any(|m| {
+                                m.get("uid").and_then(|x| x.as_str()) == Some(uid.as_str())
+                            })
                         })
                 });
             if manifest_ok
                 && let Some(index_val) = v.get("index")
-                && let Ok(index) =
-                    serde_json::from_value::<crate::search_index::TextSearchIndex>(
-                        index_val.clone(),
-                    )
+                && let Ok(index) = serde_json::from_value::<crate::search_index::TextSearchIndex>(
+                    index_val.clone(),
+                )
             {
                 *self.search_cache.lock().expect("search cache lock") = Some(SearchCache {
                     index,
@@ -1781,7 +1797,8 @@ impl<S: NoteStore> NotesSession<S> {
                 owned_sigs.insert(uid_str.clone(), current_sig.clone());
                 if let Some(entry) = cached_bodies.remove(&uid_str) {
                     let name_ok = entry.name.is_empty() || entry.name == summary.id.name.as_str();
-                    let sig_ok = entry.sig.is_empty() || current_sig.is_empty() || entry.sig == current_sig;
+                    let sig_ok =
+                        entry.sig.is_empty() || current_sig.is_empty() || entry.sig == current_sig;
                     if name_ok && sig_ok {
                         batch_bodies[offset] = Some(entry.body);
                     } else {
@@ -1839,7 +1856,10 @@ impl<S: NoteStore> NotesSession<S> {
                     .map(|n| n.id.name.as_str())
                     .unwrap_or("");
                 let sig = owned_sigs.get(uid).cloned().unwrap_or_default();
-                out.insert(uid.clone(), serde_json::json!({"body": body, "name": name, "sig": sig}));
+                out.insert(
+                    uid.clone(),
+                    serde_json::json!({"body": body, "name": name, "sig": sig}),
+                );
             }
             let payload = serde_json::json!({"v": 2, "entries": out});
             if let Ok(text) = serde_json::to_string(&payload) {
@@ -2369,7 +2389,9 @@ impl<S: NoteStore> NotesSession<S> {
     /// with the reloaded list.
     pub async fn move_selected_note(&self, dest_dir: &str) -> Result<()> {
         let selected = self.with_state(|s| s.selected.clone());
-        let Some(id) = selected else { return Err(SheetahError::NoteStoreError("no note selected".to_string())); };
+        let Some(id) = selected else {
+            return Err(SheetahError::NoteStoreError("no note selected".to_string()));
+        };
         let expected = self.bump();
         let store = Arc::clone(&self.store);
         let dest_dir = dest_dir.to_string();

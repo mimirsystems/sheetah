@@ -68,7 +68,9 @@ pub trait NoteStore: Debug + Send + Sync {
 
     /// Move a note to a destination directory/path within the store.
     async fn move_note(&mut self, _uid: &NoteUid, _dest_dir: &str) -> Result<ParsedNote> {
-        Err(SheetahError::NoteStoreError("move not supported".to_string()))
+        Err(SheetahError::NoteStoreError(
+            "move not supported".to_string(),
+        ))
     }
     /// Bodies for `uids` in request order, skipping notes that fail to
     /// load. The default reads one by one; vault-backed stores override
@@ -1139,7 +1141,9 @@ impl NoteStore for FileNoteStore {
         } else {
             self.root.join(dest_dir.trim().trim_matches('/'))
         };
-        tokio::fs::create_dir_all(&dest_dir_path).await.map_err(store_error)?;
+        tokio::fs::create_dir_all(&dest_dir_path)
+            .await
+            .map_err(store_error)?;
         let dest = dest_dir_path.join(file_name);
         if dest != path {
             if tokio::fs::metadata(&dest).await.is_ok() {
@@ -1151,8 +1155,13 @@ impl NoteStore for FileNoteStore {
             tokio::fs::rename(&path, &dest).await.map_err(store_error)?;
             self.update_cache_after_remove(uid, &path);
         }
-        let source = tokio::fs::read_to_string(&dest).await.map_err(store_error)?;
-        let mut parsed = parse_note(path.file_stem().and_then(|s| s.to_str()).unwrap_or("note"), &source)?;
+        let source = tokio::fs::read_to_string(&dest)
+            .await
+            .map_err(store_error)?;
+        let mut parsed = parse_note(
+            path.file_stem().and_then(|s| s.to_str()).unwrap_or("note"),
+            &source,
+        )?;
         parsed.bind_uid(*uid);
         Ok(parsed)
     }
