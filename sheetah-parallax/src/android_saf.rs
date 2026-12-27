@@ -64,7 +64,11 @@ fn with_env<T>(
         .map_err(|e| e.to_string())?
         .l()
         .map_err(|e| e.to_string())?;
-    f(&mut env, &app)
+    let result = f(&mut env, &app);
+    if result.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    result
 }
 
 fn jstring<'local>(env: &mut JNIEnv<'local>, s: &str) -> Result<JString<'local>, String> {
@@ -75,6 +79,13 @@ fn get_string(env: &mut JNIEnv<'_>, obj: JObject<'_>) -> Result<String, String> 
     let s: JString = obj.into();
     let out = env.get_string(&s).map_err(|e| e.to_string())?;
     Ok(out.to_string_lossy().into_owned())
+}
+
+fn jni_err<T>(env: &mut JNIEnv<'_>, err: impl std::fmt::Display) -> Result<T, String> {
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    Err(err.to_string())
 }
 
 fn resolver<'local>(
