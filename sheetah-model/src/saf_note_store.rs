@@ -40,6 +40,9 @@ pub trait SafOps: Debug + Send + Sync {
     -> Result<SafDoc>;
     async fn remove_doc(&self, doc_uri: &str) -> Result<()>;
     async fn rename_doc(&self, doc_uri: &str, new_display_name: &str) -> Result<SafDoc>;
+    async fn move_doc(&self, _tree_uri: &str, _doc_uri: &str, _dest_dir_path: &str) -> Result<SafDoc> {
+        Err(SheetahError::NoteStoreError("saf move not supported".to_string()))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -120,6 +123,22 @@ impl SafOps for MemorySaf {
             uri: doc_uri.to_string(),
             name: new_display_name.to_string(),
             path: new_display_name.to_string(),
+            last_modified_ms: None,
+            size: None,
+        })
+    }
+
+    async fn move_doc(&self, _tree_uri: &str, doc_uri: &str, dest_dir_path: &str) -> Result<SafDoc> {
+        let mut g = self.docs.lock().unwrap();
+        let e = g
+            .get_mut(doc_uri)
+            .ok_or_else(|| SheetahError::NoteStoreError("missing".into()))?;
+        let name = e.0.clone();
+        let new_path = if dest_dir_path.trim().is_empty() { name.clone() } else { format!("{}/{}", dest_dir_path.trim_matches('/'), name) };
+        Ok(SafDoc {
+            uri: doc_uri.to_string(),
+            name,
+            path: new_path,
             last_modified_ms: None,
             size: None,
         })
