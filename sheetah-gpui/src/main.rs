@@ -4794,9 +4794,11 @@ impl SheetahApp {
         }
         let document = render_markdown_cached(state.draft_body());
         let mut lines: Vec<AnyElement> = Vec::new();
+        let mut inserted_wikilink = false;
         for line in document.lines.iter().cloned() {
             let draft_line = offset + line.source_line;
-            if active.contains(&draft_line) {
+            let is_active = active.contains(&draft_line);
+            if is_active {
                 let raw = draft_lines.get(draft_line).copied().unwrap_or("");
                 let line_start = line_starts.get(draft_line).copied().unwrap_or(next_start);
                 lines.push(self.editor_line_element(
@@ -4814,58 +4816,76 @@ impl SheetahApp {
                 let pretty = self.live_pretty_line(line, theme, state, cx);
                 lines.push(self.live_line_click(pretty, draft_line, cx));
             }
-        }
-        if let Some(query) = &state.wikilink_query {
-            lines.push(
-                div()
-                    .mt_2()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("Wikilink: [[{}]] (Tab accept, ↑↓ select)", query))
-                    .into_any_element(),
-            );
-            for (ix, suggestion) in state.wikilink_suggestions.iter().enumerate() {
-                let selected = ix == state.wikilink_selected;
-                let title = suggestion.title.clone();
-                let name = suggestion.id.as_str().to_owned();
-                lines.push(
-                    div()
-                        .id(format!("wikilink-suggestion-{ix}-{name}"))
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(if selected {
-                            theme.accent
-                        } else {
-                            theme.surface
-                        })
-                        .text_color(if selected {
-                            theme.accent_foreground
-                        } else {
-                            theme.foreground
-                        })
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.surface_hover))
-                        .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                            this.workspace.notes().select_wikilink_suggestion(ix);
-                            this.workspace.notes().accept_wikilink_suggestion();
-                            cx.notify();
-                        }))
-                        .child(title)
-                        .into_any_element(),
-                );
-            }
-            if state.wikilink_suggestions.is_empty() {
-                lines.push(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("No matches (Tab inserts link)")
-                        .into_any_element(),
-                );
+            if is_active && !inserted_wikilink {
+                if let Some(query) = &state.wikilink_query {
+                    inserted_wikilink = true;
+                    lines.push(
+                        div()
+                            .ml_2()
+                            .my_1()
+                            .p_1()
+                            .max_w(px(360.))
+                            .rounded_md()
+                            .bg(theme.surface)
+                            .border_1()
+                            .border_color(theme.border)
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!(
+                                        "Wikilink [[{}]] — Tab accept, ↑↓ select",
+                                        query
+                                    )),
+                            )
+                            .into_any_element(),
+                    );
+                    for (ix, suggestion) in state.wikilink_suggestions.iter().enumerate() {
+                        let selected = ix == state.wikilink_selected;
+                        let title = suggestion.title.clone();
+                        let name = suggestion.id.as_str().to_owned();
+                        lines.push(
+                            div()
+                                .id(format!("wikilink-suggestion-{ix}-{name}"))
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(if selected {
+                                    theme.accent
+                                } else {
+                                    theme.surface
+                                })
+                                .text_color(if selected {
+                                    theme.accent_foreground
+                                } else {
+                                    theme.foreground
+                                })
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme.surface_hover))
+                                .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                    this.workspace.notes().select_wikilink_suggestion(ix);
+                                    this.workspace.notes().accept_wikilink_suggestion();
+                                    cx.notify();
+                                }))
+                                .child(title)
+                                .into_any_element(),
+                        );
+                    }
+                    if state.wikilink_suggestions.is_empty() {
+                        lines.push(
+                            div()
+                                .px_2()
+                                .py_1()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("No matches (Tab inserts link)")
+                                .into_any_element(),
+                        );
+                    }
+                }
             }
         }
         // The document scrolls inside its own region: tall notes (and embeds) can
