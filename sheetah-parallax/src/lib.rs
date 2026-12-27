@@ -59,9 +59,9 @@ fn build_any_note_store(
                         vault_str.into_owned(),
                         std::sync::Arc::new(crate::android_saf::AndroidSafBridge),
                     );
-                    let cache_dir = session
-                        .workspace_dir()
-                        .unwrap_or_else(|| std::path::PathBuf::from("/data/data/dev.sheetah.parallax/files"));
+                    let cache_dir = session.workspace_dir().unwrap_or_else(|| {
+                        std::path::PathBuf::from("/data/data/dev.sheetah.parallax/files")
+                    });
                     store = store.with_disk_cache(cache_dir.join("saf-notes-cache.json"));
                     frontend::AnyNoteStore::Saf(store)
                 }
@@ -1975,13 +1975,18 @@ impl Demo {
                         .worker_threads(2)
                         .enable_all()
                         .build();
-                    let Ok(rt) = rt else { return; };
+                    let Ok(rt) = rt else {
+                        return;
+                    };
                     rt.block_on(async move {
                         let progress = move |done: usize, total: usize| {
                             session.set_status(format!("Indexing notes… {done}/{total}"));
                         };
-                        let _ = notes.warm_search_index_with_disk_cache(&progress, cache).await;
-                        session_done.set_status(format!("notes vault updated ({note_count} notes)"));
+                        let _ = notes
+                            .warm_search_index_with_disk_cache(&progress, cache)
+                            .await;
+                        session_done
+                            .set_status(format!("notes vault updated ({note_count} notes)"));
                     });
                 });
                 cx.notify();
@@ -2891,7 +2896,10 @@ impl Demo {
             cx,
             async move { startup(notes, session, root).await },
             |this, cx, startup| {
-                log::info!("sheetah: workspace startup complete, {} files", startup.files.len());
+                log::info!(
+                    "sheetah: workspace startup complete, {} files",
+                    startup.files.len()
+                );
                 // startup now carries the session handle; rebuild workspace entry point
                 this.workspace = frontend::WorkspaceSession::new(
                     startup.session,
@@ -2929,13 +2937,20 @@ impl Demo {
                 let session_done = this.workspace.spreadsheet().clone();
                 let cache = this.search_cache_path();
                 std::thread::spawn(move || {
-                    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
-                    let Ok(rt) = rt else { return; };
+                    let rt = tokio::runtime::Builder::new_multi_thread()
+                        .worker_threads(2)
+                        .enable_all()
+                        .build();
+                    let Ok(rt) = rt else {
+                        return;
+                    };
                     rt.block_on(async move {
                         let progress = move |done: usize, total: usize| {
                             session.set_status(format!("Indexing notes… {done}/{total}"));
                         };
-                        let _ = notes.warm_search_index_with_disk_cache(&progress, cache).await;
+                        let _ = notes
+                            .warm_search_index_with_disk_cache(&progress, cache)
+                            .await;
                         session_done.set_status(String::new());
                     });
                 });
@@ -3319,12 +3334,16 @@ impl Demo {
                 .worker_threads(2)
                 .enable_all()
                 .build();
-            let Ok(rt) = rt else { return; };
+            let Ok(rt) = rt else {
+                return;
+            };
             rt.block_on(async move {
                 let progress = move |done: usize, total: usize| {
                     session.set_status(format!("Indexing notes… {done}/{total}"));
                 };
-                let _ = notes.warm_search_index_with_disk_cache(&progress, cache).await;
+                let _ = notes
+                    .warm_search_index_with_disk_cache(&progress, cache)
+                    .await;
                 session_done.set_status(String::new());
                 let _ = notes_for_search.run_search().await;
             });
@@ -3551,43 +3570,113 @@ impl Demo {
             }
             if id == "notes.search" {
                 let session = self.workspace.spreadsheet().clone();
-                self.run_on_worker(cx, async move { dispatch(&session, Command::Cancel).await; }, |this,cx,()| { this.open_note_search(cx); cx.notify(); });
+                self.run_on_worker(
+                    cx,
+                    async move {
+                        dispatch(&session, Command::Cancel).await;
+                    },
+                    |this, cx, ()| {
+                        this.open_note_search(cx);
+                        cx.notify();
+                    },
+                );
                 return;
             }
             if id == "file.move" {
                 let session = self.workspace.spreadsheet().clone();
-                self.run_on_worker(cx, async move { dispatch(&session, Command::Cancel).await; }, |this,cx,()| { this.pending_begin_file_move = true; cx.notify(); });
+                self.run_on_worker(
+                    cx,
+                    async move {
+                        dispatch(&session, Command::Cancel).await;
+                    },
+                    |this, cx, ()| {
+                        this.pending_begin_file_move = true;
+                        cx.notify();
+                    },
+                );
                 return;
             }
             if id == "file.new_folder" {
                 let session = self.workspace.spreadsheet().clone();
-                self.run_on_worker(cx, async move { dispatch(&session, Command::Cancel).await; }, |this,cx,()| { this.pending_begin_new_folder = true; cx.notify(); });
+                self.run_on_worker(
+                    cx,
+                    async move {
+                        dispatch(&session, Command::Cancel).await;
+                    },
+                    |this, cx, ()| {
+                        this.pending_begin_new_folder = true;
+                        cx.notify();
+                    },
+                );
                 return;
             }
             if id == "file.rename" {
                 let session = self.workspace.spreadsheet().clone();
-                self.run_on_worker(cx, async move { dispatch(&session, Command::Cancel).await; }, |this,cx,()| { this.pending_begin_file_rename = true; cx.notify(); });
+                self.run_on_worker(
+                    cx,
+                    async move {
+                        dispatch(&session, Command::Cancel).await;
+                    },
+                    |this, cx, ()| {
+                        this.pending_begin_file_rename = true;
+                        cx.notify();
+                    },
+                );
                 return;
             }
             if id == "file.duplicate" {
                 let session = self.workspace.spreadsheet().clone();
-                self.run_on_worker(cx, async move { dispatch(&session, Command::Cancel).await; }, |this,cx,()| { this.duplicate_active_file(cx); cx.notify(); });
+                self.run_on_worker(
+                    cx,
+                    async move {
+                        dispatch(&session, Command::Cancel).await;
+                    },
+                    |this, cx, ()| {
+                        this.duplicate_active_file(cx);
+                        cx.notify();
+                    },
+                );
                 return;
             }
             if id == "file.delete_folder" {
                 let session = self.workspace.spreadsheet().clone();
-                self.run_on_worker(cx, async move { dispatch(&session, Command::Cancel).await; }, |this,cx,()| { this.pending_begin_delete_folder = true; cx.notify(); });
+                self.run_on_worker(
+                    cx,
+                    async move {
+                        dispatch(&session, Command::Cancel).await;
+                    },
+                    |this, cx, ()| {
+                        this.pending_begin_delete_folder = true;
+                        cx.notify();
+                    },
+                );
                 return;
             }
             if id == "file.collapse_all" {
                 let session = self.workspace.spreadsheet().clone();
-                self.run_on_worker(cx, async move { dispatch(&session, Command::Cancel).await; }, |this,cx,()| { collapse_all_dirs(&mut this.tree); cx.notify(); });
+                self.run_on_worker(
+                    cx,
+                    async move {
+                        dispatch(&session, Command::Cancel).await;
+                    },
+                    |this, cx, ()| {
+                        collapse_all_dirs(&mut this.tree);
+                        cx.notify();
+                    },
+                );
                 return;
             }
-            if id == "table.delete" && matches!(self.tabs.get(self.active_tab), Some(Pane::Note(_))) {
+            if id == "table.delete" && matches!(self.tabs.get(self.active_tab), Some(Pane::Note(_)))
+            {
                 let session = self.workspace.spreadsheet().clone();
                 let notes = self.workspace.notes().clone();
-                let current = self.workspace.notes().state().selected.as_ref().map(|id| id.as_str().to_owned());
+                let current = self
+                    .workspace
+                    .notes()
+                    .state()
+                    .selected
+                    .as_ref()
+                    .map(|id| id.as_str().to_owned());
                 self.run_on_worker(
                     cx,
                     async move {
@@ -3733,13 +3822,22 @@ impl Demo {
     }
 
     fn load_pinned_commands(&self) -> Vec<String> {
-        let Some(path) = self.pinned_commands_path() else { return Vec::new(); };
-        let Ok(text) = std::fs::read_to_string(path) else { return Vec::new(); };
-        text.lines().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+        let Some(path) = self.pinned_commands_path() else {
+            return Vec::new();
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Vec::new();
+        };
+        text.lines()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
     }
 
     fn save_pinned_commands(&self) {
-        let Some(path) = self.pinned_commands_path() else { return; };
+        let Some(path) = self.pinned_commands_path() else {
+            return;
+        };
         let _ = std::fs::write(path, self.pinned_commands.join("\n"));
     }
 
@@ -3748,14 +3846,21 @@ impl Demo {
         let text = std::fs::read_to_string(path).ok()?;
         let mut files = Vec::new();
         for line in text.lines() {
-            if line.is_empty() { continue; }
-            files.push(TreeFile { path: std::path::PathBuf::from(line), content: Some(String::new()) });
+            if line.is_empty() {
+                continue;
+            }
+            files.push(TreeFile {
+                path: std::path::PathBuf::from(line),
+                content: Some(String::new()),
+            });
         }
         if files.is_empty() { None } else { Some(files) }
     }
 
     fn save_cached_tree_files(&self) {
-        let Some(path) = self.tree_cache_path() else { return; };
+        let Some(path) = self.tree_cache_path() else {
+            return;
+        };
         let mut out = String::new();
         for f in &self.files {
             out.push_str(&f.path.to_string_lossy());
@@ -3768,7 +3873,12 @@ impl Demo {
         let note = self.workspace.notes().state().selected.clone();
         if let Some(id) = note {
             let notes = self.workspace.notes().clone();
-            let source = self.workspace.notes().state().displayed_source().to_string();
+            let source = self
+                .workspace
+                .notes()
+                .state()
+                .displayed_source()
+                .to_string();
             let name = format!("{}-copy", id.as_str());
             self.run_on_worker(
                 cx,
@@ -3818,13 +3928,18 @@ impl Demo {
                         .worker_threads(2)
                         .enable_all()
                         .build();
-                    let Ok(rt) = rt else { return; };
+                    let Ok(rt) = rt else {
+                        return;
+                    };
                     rt.block_on(async move {
                         let progress = move |done: usize, total: usize| {
                             session.set_status(format!("Indexing notes… {done}/{total}"));
                         };
-                        let _ = notes.warm_search_index_with_disk_cache(&progress, cache).await;
-                        session_done.set_status(format!("notes vault updated ({note_count} notes)"));
+                        let _ = notes
+                            .warm_search_index_with_disk_cache(&progress, cache)
+                            .await;
+                        session_done
+                            .set_status(format!("notes vault updated ({note_count} notes)"));
                     });
                 });
                 cx.notify();
@@ -4506,15 +4621,25 @@ impl Demo {
         let Some(chosen) = chosen else {
             return;
         };
-        log::info!("sheetah: palette flow choice id={} chosen={}", flow_snapshot.id, chosen);
+        log::info!(
+            "sheetah: palette flow choice id={} chosen={}",
+            flow_snapshot.id,
+            chosen
+        );
         if flow_snapshot.id == "folder-delete" {
             if flow_snapshot.answers.is_empty() {
                 if let Some(flow) = self.palette_flow.as_mut() {
                     flow.answers.push(chosen.clone());
                     flow.prompt = format!("Delete folder \"{}\"?", chosen);
                     flow.options = vec![
-                        PaletteOption { label: "Delete".to_string(), value: "delete".to_string() },
-                        PaletteOption { label: "Cancel".to_string(), value: "cancel".to_string() },
+                        PaletteOption {
+                            label: "Delete".to_string(),
+                            value: "delete".to_string(),
+                        },
+                        PaletteOption {
+                            label: "Cancel".to_string(),
+                            value: "cancel".to_string(),
+                        },
                     ];
                     flow.query = String::new();
                     flow.selected = 1;
@@ -4653,7 +4778,11 @@ impl Demo {
             return;
         };
         let label = from.to_string_lossy().to_string();
-        log::info!("sheetah: move entry under: from={} dest={}", label, dest_dir.display());
+        log::info!(
+            "sheetah: move entry under: from={} dest={}",
+            label,
+            dest_dir.display()
+        );
         match activation_for_label(&label.replace("\\", "/")) {
             TreeActivation::Note(name) => {
                 let old = name.trim_end_matches(".md").to_string();
@@ -4675,7 +4804,12 @@ impl Demo {
                         }
                     },
                     move |this, cx, ()| {
-                        let result = move_path_under_dir(&mut this.files, &mut this.extra_dirs, &from_path, &to_dir);
+                        let result = move_path_under_dir(
+                            &mut this.files,
+                            &mut this.extra_dirs,
+                            &from_path,
+                            &to_dir,
+                        );
                         if result {
                             if let Some(name) = from_path.file_name() {
                                 let to = to_dir.join(&name);
@@ -4690,15 +4824,28 @@ impl Demo {
                 );
             }
             _ => {
-                let result = move_path_under_dir(&mut self.files, &mut self.extra_dirs, &from, &dest_dir);
+                let result =
+                    move_path_under_dir(&mut self.files, &mut self.extra_dirs, &from, &dest_dir);
                 if result {
                     if let Some(name) = from.file_name() {
                         let to = dest_dir.join(&name);
                         // Best-effort persist for real filesystem paths.
-                        let from_abs = self.workspace.spreadsheet().workspace_dir().map(|d| d.join(&from)).unwrap_or(from.clone());
-                        let to_abs = self.workspace.spreadsheet().workspace_dir().map(|d| d.join(&to)).unwrap_or(to.clone());
+                        let from_abs = self
+                            .workspace
+                            .spreadsheet()
+                            .workspace_dir()
+                            .map(|d| d.join(&from))
+                            .unwrap_or(from.clone());
+                        let to_abs = self
+                            .workspace
+                            .spreadsheet()
+                            .workspace_dir()
+                            .map(|d| d.join(&to))
+                            .unwrap_or(to.clone());
                         if from_abs.exists() {
-                            if let Some(parent) = to_abs.parent() { let _ = std::fs::create_dir_all(parent); }
+                            if let Some(parent) = to_abs.parent() {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
                             let _ = std::fs::rename(&from_abs, &to_abs);
                         }
                         self.moved_files.push((from.clone(), to));
@@ -4784,9 +4931,18 @@ impl Demo {
             }
             RenameTarget::Directory(path) | RenameTarget::File(path) => {
                 // Best-effort persist for real filesystem paths.
-                let abs = self.workspace.spreadsheet().workspace_dir().map(|d| d.join(&path)).unwrap_or(path.clone());
+                let abs = self
+                    .workspace
+                    .spreadsheet()
+                    .workspace_dir()
+                    .map(|d| d.join(&path))
+                    .unwrap_or(path.clone());
                 if abs.exists() {
-                    if abs.is_dir() { let _ = std::fs::remove_dir_all(&abs); } else { let _ = std::fs::remove_file(&abs); }
+                    if abs.is_dir() {
+                        let _ = std::fs::remove_dir_all(&abs);
+                    } else {
+                        let _ = std::fs::remove_file(&abs);
+                    }
                 }
                 let path = &path;
                 self.files
@@ -4815,11 +4971,18 @@ impl Demo {
         // (a tab can be interpreted as a code block in markdown).
         let owned;
         let source = {
-            let leading_len = source.chars().take_while(|c| *c == '\t' || *c == ' ').count();
+            let leading_len = source
+                .chars()
+                .take_while(|c| *c == '\t' || *c == ' ')
+                .count();
             if leading_len > 0 && source[..leading_len].contains('\t') {
                 let mut lead = String::new();
                 for c in source[..leading_len].chars() {
-                    if c == '\t' { lead.push_str("  "); } else { lead.push(c); }
+                    if c == '\t' {
+                        lead.push_str("  ");
+                    } else {
+                        lead.push(c);
+                    }
                 }
                 owned = format!("{}{}", lead, &source[leading_len..]);
                 owned.as_str()
@@ -4844,8 +5007,12 @@ impl Demo {
                 let task_index = task.index;
                 let (glyph_text, marker_color, filled) = match task.state {
                     sheetah_model::frontend::TaskState::Done => ("✓", colors.primary, false),
-                    sheetah_model::frontend::TaskState::Todo => ("", colors.muted_foreground, false),
-                    sheetah_model::frontend::TaskState::Cancelled => ("×", colors.muted_foreground, false),
+                    sheetah_model::frontend::TaskState::Todo => {
+                        ("", colors.muted_foreground, false)
+                    }
+                    sheetah_model::frontend::TaskState::Cancelled => {
+                        ("×", colors.muted_foreground, false)
+                    }
                     sheetah_model::frontend::TaskState::InProgress => ("◐", colors.primary, false),
                     sheetah_model::frontend::TaskState::Warning => ("!", colors.primary, false),
                 };
@@ -5230,10 +5397,18 @@ impl Demo {
             self.seed_line_field(ix, &text, caret, window, cx);
         }
         let state = self.workspace.notes().state();
-        let raw = if state.editing { state.draft.clone() } else { state.source.clone() };
+        let raw = if state.editing {
+            state.draft.clone()
+        } else {
+            state.source.clone()
+        };
         let body_offset = state.body_line_offset();
         let body_only = if raw.starts_with("---\n") {
-            if let Some(end) = raw[4..].find("\n---\n").map(|i| i + 4 + 5).or_else(|| raw[4..].find("\n---").map(|i| i + 4 + 4)) {
+            if let Some(end) = raw[4..]
+                .find("\n---\n")
+                .map(|i| i + 4 + 5)
+                .or_else(|| raw[4..].find("\n---").map(|i| i + 4 + 4))
+            {
                 raw[end..].trim_start_matches('\n').to_string()
             } else {
                 raw.clone()
@@ -5242,7 +5417,11 @@ impl Demo {
             raw.clone()
         };
         let show_frontmatter = self.show_frontmatter;
-        let source = if show_frontmatter { raw.clone() } else { body_only.clone() };
+        let source = if show_frontmatter {
+            raw.clone()
+        } else {
+            body_only.clone()
+        };
         let line_offset = if show_frontmatter { 0 } else { body_offset };
         let frontmatter = state.frontmatter.clone();
         // One live surface: pretty-rendered lines everywhere except the
@@ -5371,7 +5550,10 @@ impl Demo {
                     .text_sm()
                     .text_color(cx.theme().colors.muted_foreground)
                     .cursor_pointer()
-                    .child(format!("↓ Show next lines ({} more)", total_lines - window_end))
+                    .child(format!(
+                        "↓ Show next lines ({} more)",
+                        total_lines - window_end
+                    ))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.note_window_start = next_start;
                         cx.notify();
@@ -6135,10 +6317,18 @@ impl Demo {
         }
         let total = results.len();
         let window = 60usize;
-        let start = selected.saturating_sub(window / 2).min(total.saturating_sub(window.min(total)));
+        let start = selected
+            .saturating_sub(window / 2)
+            .min(total.saturating_sub(window.min(total)));
         let end = (start + window).min(total);
         if start > 0 {
-            rows.push(div().text_xs().px_2().child(format!("… {} above", start)).into_any_element());
+            rows.push(
+                div()
+                    .text_xs()
+                    .px_2()
+                    .child(format!("… {} above", start))
+                    .into_any_element(),
+            );
         }
         for (ix, hit) in results.iter().enumerate().skip(start).take(end - start) {
             let title = hit.title.clone();
@@ -8133,7 +8323,8 @@ impl Render for Demo {
         }
         if self.focus_palette_field {
             self.focus_palette_field = false;
-            self.palette_field.update(cx, |field, cx| field.focus(window, cx));
+            self.palette_field
+                .update(cx, |field, cx| field.focus(window, cx));
         }
         if self.seed_palette_for_note_search {
             self.seed_palette_for_note_search = false;
@@ -8364,11 +8555,17 @@ impl Render for Demo {
                                     })),
                             )
                             .child({
-                                let sheet_status = self.workspace.spreadsheet().state().status.clone();
+                                let sheet_status =
+                                    self.workspace.spreadsheet().state().status.clone();
                                 let note_status = self.workspace.notes().state().status.clone();
-                                let status = if sheet_status.starts_with("Indexing") || sheet_status.starts_with("Refreshing") {
+                                let status = if sheet_status.starts_with("Indexing")
+                                    || sheet_status.starts_with("Refreshing")
+                                {
                                     sheet_status
-                                } else if note_active && !note_status.is_empty() && note_status != "ready" {
+                                } else if note_active
+                                    && !note_status.is_empty()
+                                    && note_status != "ready"
+                                {
                                     note_status
                                 } else if !sheet_status.is_empty() {
                                     sheet_status

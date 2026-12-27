@@ -1011,13 +1011,22 @@ async fn unlinked_mentions_find_plain_text_references() {
     assert_eq!(names, vec!["alias", "mentioner"]);
 }
 
-
 #[tokio::test]
 async fn file_store_moves_note_to_folder() {
-    let dir = std::env::temp_dir().join(format!("sheetah-move-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let dir = std::env::temp_dir().join(format!(
+        "sheetah-move-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let mut store = FileNoteStore::new(dir.clone());
-    let note = store.create_note("inbox", "---\ntitle: Inbox\n---\n\nhello\n".to_string()).await.unwrap();
+    let note = store
+        .create_note("inbox", "---\ntitle: Inbox\n---\n\nhello\n".to_string())
+        .await
+        .unwrap();
     let moved = store.move_note(&note.id.uid, "archive").await.unwrap();
     assert_eq!(moved.id.uid, note.id.uid);
     assert!(dir.join("archive/inbox.md").exists());

@@ -39,11 +39,20 @@ pub trait SafOps: Debug + Send + Sync {
     -> Result<SafDoc>;
     async fn remove_doc(&self, doc_uri: &str) -> Result<()>;
     async fn rename_doc(&self, doc_uri: &str, new_display_name: &str) -> Result<SafDoc>;
-    async fn move_doc(&self, _tree_uri: &str, _doc_uri: &str, _dest_dir_path: &str) -> Result<SafDoc> {
-        Err(SheetahError::NoteStoreError("saf move not supported".to_string()))
+    async fn move_doc(
+        &self,
+        _tree_uri: &str,
+        _doc_uri: &str,
+        _dest_dir_path: &str,
+    ) -> Result<SafDoc> {
+        Err(SheetahError::NoteStoreError(
+            "saf move not supported".to_string(),
+        ))
     }
     async fn remove_doc_by_path(&self, _tree_uri: &str, _path: &str) -> Result<()> {
-        Err(SheetahError::NoteStoreError("saf delete by path not supported".to_string()))
+        Err(SheetahError::NoteStoreError(
+            "saf delete by path not supported".to_string(),
+        ))
     }
 }
 
@@ -130,13 +139,22 @@ impl SafOps for MemorySaf {
         })
     }
 
-    async fn move_doc(&self, _tree_uri: &str, doc_uri: &str, dest_dir_path: &str) -> Result<SafDoc> {
+    async fn move_doc(
+        &self,
+        _tree_uri: &str,
+        doc_uri: &str,
+        dest_dir_path: &str,
+    ) -> Result<SafDoc> {
         let mut g = self.docs.lock().unwrap();
         let e = g
             .get_mut(doc_uri)
             .ok_or_else(|| SheetahError::NoteStoreError("missing".into()))?;
         let name = e.0.clone();
-        let new_path = if dest_dir_path.trim().is_empty() { name.clone() } else { format!("{}/{}", dest_dir_path.trim_matches('/'), name) };
+        let new_path = if dest_dir_path.trim().is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", dest_dir_path.trim_matches('/'), name)
+        };
         Ok(SafDoc {
             uri: doc_uri.to_string(),
             name,
@@ -299,7 +317,12 @@ impl SafNoteStore {
             let id = NoteId::new(uid, name).ok()?;
             out.push(CachedNote {
                 uri: uri.to_string(),
-                summary: NoteSummary { id, title: title.to_string(), tags: Vec::new(), aliases: Vec::new() },
+                summary: NoteSummary {
+                    id,
+                    title: title.to_string(),
+                    tags: Vec::new(),
+                    aliases: Vec::new(),
+                },
                 last_modified_ms,
                 size,
             });
@@ -308,20 +331,30 @@ impl SafNoteStore {
     }
 
     fn save_disk_cache(&self, notes: &[CachedNote]) {
-        let Some(path) = self.disk_cache_path.as_ref() else { return; };
-        let arr: Vec<serde_json::Value> = notes.iter().map(|n| serde_json::json!({
-            "uid": n.summary.id.uid.to_string(),
-            "name": n.summary.id.name.as_str(),
-            "title": n.summary.title,
-            "uri": n.uri,
-            "last_modified_ms": n.last_modified_ms,
-            "size": n.size,
-        })).collect();
+        let Some(path) = self.disk_cache_path.as_ref() else {
+            return;
+        };
+        let arr: Vec<serde_json::Value> = notes
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "uid": n.summary.id.uid.to_string(),
+                    "name": n.summary.id.name.as_str(),
+                    "title": n.summary.title,
+                    "uri": n.uri,
+                    "last_modified_ms": n.last_modified_ms,
+                    "size": n.size,
+                })
+            })
+            .collect();
         let payload = serde_json::json!({"v":1,"notes":arr});
-        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
-        if let Ok(text) = serde_json::to_string(&payload) { let _ = std::fs::write(path, text); }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(text) = serde_json::to_string(&payload) {
+            let _ = std::fs::write(path, text);
+        }
     }
-
 }
 
 #[async_trait]
@@ -352,7 +385,12 @@ impl NoteStore for SafNoteStore {
     async fn list_notes(&self) -> Result<Vec<NoteSummary>> {
         let cached = self.cache.lock().expect("saf notes cache lock").clone();
         let docs_cached = self.docs_cache.lock().expect("saf docs cache lock").clone();
-        eprintln!("sheetah: list_notes cache={} docs_cache={} disk={:?}", cached.is_some(), docs_cached.is_some(), self.disk_cache_path);
+        eprintln!(
+            "sheetah: list_notes cache={} docs_cache={} disk={:?}",
+            cached.is_some(),
+            docs_cached.is_some(),
+            self.disk_cache_path
+        );
         if let (Some(cached), Some(_)) = (&cached, &docs_cached) {
             return Ok(cached.iter().map(|n| n.summary.clone()).collect());
         }
@@ -362,7 +400,10 @@ impl NoteStore for SafNoteStore {
                 *self.docs_cache.lock().expect("saf notes cache lock") = Some(Vec::new());
                 return Ok(disk.into_iter().map(|n| n.summary).collect());
             } else {
-                eprintln!("sheetah: SAF disk cache miss path={:?}", self.disk_cache_path);
+                eprintln!(
+                    "sheetah: SAF disk cache miss path={:?}",
+                    self.disk_cache_path
+                );
             }
         }
         let previous = cached.clone().unwrap_or_default();
@@ -443,7 +484,14 @@ impl NoteStore for SafNoteStore {
                 if let Some(c) = self.cache.lock().expect("saf notes cache lock").as_mut() {
                     c.retain(|n| n.summary.id.uid != *uid);
                 }
-                self.save_disk_cache(&self.cache.lock().expect("saf notes cache lock").clone().unwrap_or_default());
+                self.save_disk_cache(
+                    &self
+                        .cache
+                        .lock()
+                        .expect("saf notes cache lock")
+                        .clone()
+                        .unwrap_or_default(),
+                );
                 return Err(err);
             }
         };
@@ -568,11 +616,19 @@ impl NoteStore for SafNoteStore {
         if self.cache.lock().expect("saf notes cache lock").is_none() {
             let _ = self.list_notes().await?;
         }
-        let cached = self.cache.lock().expect("saf notes cache lock").clone().unwrap_or_default();
+        let cached = self
+            .cache
+            .lock()
+            .expect("saf notes cache lock")
+            .clone()
+            .unwrap_or_default();
         let Some(entry) = cached.into_iter().find(|n| n.summary.id.uid == *uid) else {
             return Err(SheetahError::NoteNotFound(*uid));
         };
-        let moved = self.store.move_doc(&self.tree_uri, &entry.uri, dest_dir).await?;
+        let moved = self
+            .store
+            .move_doc(&self.tree_uri, &entry.uri, dest_dir)
+            .await?;
         let source = self.store.read_doc(&moved.uri).await?;
         let mut parsed = parse_note(entry.summary.id.name.as_str(), &source)?;
         parsed.bind_uid(*uid);
@@ -580,9 +636,20 @@ impl NoteStore for SafNoteStore {
             && let Some(n) = c.iter_mut().find(|n| n.summary.id.uid == *uid)
         {
             n.uri = moved.uri.clone();
-            n.summary.title = moved.path.strip_suffix(".md").unwrap_or(&moved.path).to_string();
+            n.summary.title = moved
+                .path
+                .strip_suffix(".md")
+                .unwrap_or(&moved.path)
+                .to_string();
         }
-        self.save_disk_cache(&self.cache.lock().expect("saf notes cache lock").clone().unwrap_or_default());
+        self.save_disk_cache(
+            &self
+                .cache
+                .lock()
+                .expect("saf notes cache lock")
+                .clone()
+                .unwrap_or_default(),
+        );
         Ok(parsed)
     }
 
@@ -711,5 +778,4 @@ mod tests {
         let got = store.get_note(&notes[0].id.uid).await.unwrap();
         assert_eq!(got.title(), "Old");
     }
-
 }
