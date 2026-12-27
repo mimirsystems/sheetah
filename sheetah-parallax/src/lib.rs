@@ -5521,6 +5521,55 @@ impl Demo {
             }
             if ix >= window_start && ix < window_end {
                 rows.push(self.note_line_row(actual_ix, line, cursor_line, cx));
+                if cursor_line == Some(actual_ix) {
+                    if let Some(query) = &state.wikilink_query {
+                        let colors = cx.theme().colors;
+                        let mut panel = div()
+                            .px_2()
+                            .py_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .bg(colors.surface);
+                        panel = panel.child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::BOLD)
+                                .child(format!("Wikilink: [[{}]]", query)),
+                        );
+                        for (ix, suggestion) in state.wikilink_suggestions.iter().enumerate() {
+                            let selected = ix == state.wikilink_selected;
+                            let title = suggestion.title.clone();
+                            panel = panel.child(
+                                div()
+                                    .id(ElementId::named_usize("wikilink-inline", ix))
+                                    .px_2()
+                                    .py_1()
+                                    .bg(if selected {
+                                        colors.accent
+                                    } else {
+                                        colors.surface
+                                    })
+                                    .text_color(if selected {
+                                        colors.accent_foreground
+                                    } else {
+                                        colors.foreground
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.workspace.notes().select_wikilink_suggestion(ix);
+                                        this.workspace.notes().accept_wikilink_suggestion();
+                                        cx.notify();
+                                    }))
+                                    .child(title),
+                            );
+                        }
+                        if state.wikilink_suggestions.is_empty() {
+                            panel =
+                                panel.child(div().text_sm().child("No matches (Tab inserts link)"));
+                        }
+                        rows.push(panel.into_any_element());
+                    }
+                }
             }
             ix += 1;
         }
@@ -5670,51 +5719,6 @@ impl Demo {
                             this.place_note_cursor(line, window, cx);
                         }))
                         .child(div().child(format!("{indent}{}", heading.text)))
-                        .into_any_element(),
-                );
-            }
-        }
-        if let Some(query) = &state.wikilink_query {
-            rows.push(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::BOLD)
-                    .child(format!("Wikilink: [[{}]]", query))
-                    .into_any_element(),
-            );
-            for (ix, suggestion) in state.wikilink_suggestions.iter().enumerate() {
-                let selected = ix == state.wikilink_selected;
-                let title = suggestion.title.clone();
-                rows.push(
-                    div()
-                        .id(ElementId::named_usize("wikilink-suggestion", ix))
-                        .px_2()
-                        .py_1()
-                        .bg(if selected {
-                            colors.accent
-                        } else {
-                            colors.surface
-                        })
-                        .text_color(if selected {
-                            colors.accent_foreground
-                        } else {
-                            colors.foreground
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.workspace.notes().select_wikilink_suggestion(ix);
-                            this.workspace.notes().accept_wikilink_suggestion();
-                            cx.notify();
-                        }))
-                        .child(title)
-                        .into_any_element(),
-                );
-            }
-            if state.wikilink_suggestions.is_empty() {
-                rows.push(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .child("No matches (Tab inserts link)")
                         .into_any_element(),
                 );
             }
