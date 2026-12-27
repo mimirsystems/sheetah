@@ -4780,6 +4780,11 @@ impl Demo {
                 return;
             }
             RenameTarget::Directory(path) | RenameTarget::File(path) => {
+                // Best-effort persist for real filesystem paths.
+                let abs = self.workspace.spreadsheet().workspace_dir().map(|d| d.join(&path)).unwrap_or(path.clone());
+                if abs.exists() {
+                    if abs.is_dir() { let _ = std::fs::remove_dir_all(&abs); } else { let _ = std::fs::remove_file(&abs); }
+                }
                 let path = &path;
                 self.files
                     .retain(|entry| !entry.path.strip_prefix(path).is_ok());
@@ -4791,6 +4796,7 @@ impl Demo {
                     !from.strip_prefix(path).is_ok() && !to.strip_prefix(path).is_ok()
                 });
                 self.rebuild_tree();
+                self.save_cached_tree_files();
             }
         }
         self.refresh_tree(cx);
