@@ -55,10 +55,14 @@ fn build_any_note_store(
             if vault_str.starts_with("content://") {
                 #[cfg(target_os = "android")]
                 {
-                    frontend::AnyNoteStore::Saf(frontend::SafNoteStore::new(
+                    let mut store = frontend::SafNoteStore::new(
                         vault_str.into_owned(),
                         std::sync::Arc::new(crate::android_saf::AndroidSafBridge),
-                    ))
+                    );
+                    if let Some(dir) = session.workspace_dir() {
+                        store = store.with_disk_cache(dir.join("saf-notes-cache.json"));
+                    }
+                    frontend::AnyNoteStore::Saf(store)
                 }
                 #[cfg(not(target_os = "android"))]
                 {
@@ -1773,10 +1777,7 @@ async fn finish_startup<S: sheetah_model::frontend::NoteStore + Send + Sync>(
     session: SpreadsheetSession,
     last_opened: Option<String>,
 ) -> Startup {
-    // Reload from disk on open so external edits are picked up.
-    if let Err(error) = notes.refresh().await {
-        log::warn!("refresh notes on startup failed: {error}");
-    }
+    // Don't block startup on a full SAF rescan; manual Refresh picks up external edits.
     session.refresh_backend_state().await;
     if notes.with_state(|state| state.notes.is_empty()) {
         for (id, source) in SAMPLE_NOTES {
@@ -2862,6 +2863,11 @@ impl Demo {
             folder_sub,
             tree_rename_sub,
         ];
+        if let Some(files) = demo.load_cached_tree_files() {
+            demo.files = files;
+            demo.rebuild_tree();
+        }
+        demo.pinned_commands = demo.load_pinned_commands();
         demo.start_startup(cx, root);
         demo
     }
@@ -2874,10 +2880,12 @@ impl Demo {
         let notes = self.workspace.notes().clone();
         let session = self.workspace.spreadsheet().clone();
         let screenshot_state = root.screenshot_state();
+        log::info!("sheetah: starting workspace load");
         self.run_on_worker(
             cx,
             async move { startup(notes, session, root).await },
             |this, cx, startup| {
+                log::info!("sheetah: workspace startup complete, {} files", startup.files.len());
                 // startup now carries the session handle; rebuild workspace entry point
                 this.workspace = frontend::WorkspaceSession::new(
                     startup.session,
@@ -2887,6 +2895,7 @@ impl Demo {
                 this.workspace.set_persistence(backend);
                 this.files = startup.files;
                 this.rebuild_tree();
+                this.save_cached_tree_files();
                 *this.workspace.tree_mut() = startup.workspace_tree;
                 let st = this.workspace.spreadsheet().state();
                 let backend_name = st
@@ -2908,7 +2917,22 @@ impl Demo {
                 if let Some(state) = screenshot_state {
                     this.apply_screenshot_state(&state, cx);
                 }
-                // Lazy indexing: don't block startup; index builds on demand/background.
+                // Start search index warm in background after startup.
+                let notes = this.workspace.notes().clone();
+                let session = this.workspace.spreadsheet().clone();
+                let session_done = this.workspace.spreadsheet().clone();
+                let cache = this.search_cache_path();
+                std::thread::spawn(move || {
+                    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
+                    let Ok(rt) = rt else { return; };
+                    rt.block_on(async move {
+                        let progress = move |done: usize, total: usize| {
+                            session.set_status(format!("Indexing notes… {done}/{total}"));
+                        };
+                        let _ = notes.warm_search_index_with_disk_cache(&progress, cache).await;
+                        session_done.set_status(String::new());
+                    });
+                });
                 cx.notify();
             },
         );
@@ -3689,6 +3713,50 @@ impl Demo {
             .map(|d| d.join("search-index-cache.json"))
     }
 
+    fn tree_cache_path(&self) -> Option<std::path::PathBuf> {
+        self.persistent_dir
+            .as_ref()
+            .map(|d| d.join("notes-tree-cache.json"))
+    }
+
+    fn pinned_commands_path(&self) -> Option<std::path::PathBuf> {
+        self.persistent_dir
+            .as_ref()
+            .map(|d| d.join("pinned-commands.json"))
+    }
+
+    fn load_pinned_commands(&self) -> Vec<String> {
+        let Some(path) = self.pinned_commands_path() else { return Vec::new(); };
+        let Ok(text) = std::fs::read_to_string(path) else { return Vec::new(); };
+        text.lines().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+    }
+
+    fn save_pinned_commands(&self) {
+        let Some(path) = self.pinned_commands_path() else { return; };
+        let _ = std::fs::write(path, self.pinned_commands.join("\n"));
+    }
+
+    fn load_cached_tree_files(&self) -> Option<Vec<TreeFile>> {
+        let path = self.tree_cache_path()?;
+        let text = std::fs::read_to_string(path).ok()?;
+        let mut files = Vec::new();
+        for line in text.lines() {
+            if line.is_empty() { continue; }
+            files.push(TreeFile { path: std::path::PathBuf::from(line), content: Some(String::new()) });
+        }
+        if files.is_empty() { None } else { Some(files) }
+    }
+
+    fn save_cached_tree_files(&self) {
+        let Some(path) = self.tree_cache_path() else { return; };
+        let mut out = String::new();
+        for f in &self.files {
+            out.push_str(&f.path.to_string_lossy());
+            out.push('\n');
+        }
+        let _ = std::fs::write(path, out);
+    }
+
     fn duplicate_active_file(&mut self, cx: &mut Context<Self>) {
         let note = self.workspace.notes().state().selected.clone();
         if let Some(id) = note {
@@ -3774,6 +3842,7 @@ impl Demo {
                 this.files = files;
                 this.rebuild_tree();
                 this.sync_shared_tree();
+                this.save_cached_tree_files();
                 // Keep the open file preview in sync with disk (disk is source of truth).
                 if let Some(path) = this.selected.as_ref().map(|s| s.path.clone()) {
                     if let Some(content) = node_content_by_path(&this.tree, &path) {
@@ -4576,32 +4645,37 @@ impl Demo {
             return;
         };
         let label = from.to_string_lossy().to_string();
+        log::info!("sheetah: move entry under: from={} dest={}", label, dest_dir.display());
         match activation_for_label(&label.replace("\\", "/")) {
             TreeActivation::Note(name) => {
                 let old = name.trim_end_matches(".md").to_string();
-                let file_name = std::path::PathBuf::from(&old)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or(old.clone());
-                let new_name = if dest_dir.as_os_str().is_empty() {
-                    file_name
-                } else {
-                    dest_dir.join(file_name).to_string_lossy().into_owned()
-                };
+                let dest = dest_dir.to_string_lossy().to_string();
                 let notes = self.workspace.notes().clone();
-                let old_name = old.clone();
+                let from_path = from.clone();
+                let to_dir = dest_dir.clone();
                 self.run_on_worker(
                     cx,
                     async move {
-                        if let Err(error) = notes.select_note_by_name(&old_name).await {
+                        if let Err(error) = notes.select_note_by_name(&old).await {
                             log::error!("move note select failed: {error}");
                             return;
                         }
-                        if let Err(error) = notes.rename_note(&new_name).await {
-                            log::error!("move note rename failed: {error}");
+                        if let Err(error) = notes.move_selected_note(&dest).await {
+                            log::warn!("store move failed, falling back to tree move: {error}");
+                        } else {
+                            log::info!("sheetah: moved note to {}", dest);
                         }
                     },
                     move |this, cx, ()| {
+                        let result = move_path_under_dir(&mut this.files, &mut this.extra_dirs, &from_path, &to_dir);
+                        if result {
+                            if let Some(name) = from_path.file_name() {
+                                let to = to_dir.join(&name);
+                                this.moved_files.push((from_path.clone(), to));
+                            }
+                            this.rebuild_tree();
+                            this.save_cached_tree_files();
+                        }
                         this.refresh_tree(cx);
                         cx.notify();
                     },
@@ -6045,7 +6119,14 @@ impl Demo {
                     .into_any_element(),
             );
         }
-        for (ix, hit) in results.iter().enumerate() {
+        let total = results.len();
+        let window = 60usize;
+        let start = selected.saturating_sub(window / 2).min(total.saturating_sub(window.min(total)));
+        let end = (start + window).min(total);
+        if start > 0 {
+            rows.push(div().text_xs().px_2().child(format!("… {} above", start)).into_any_element());
+        }
+        for (ix, hit) in results.iter().enumerate().skip(start).take(end - start) {
             let title = hit.title.clone();
             let detail = hit.detail.clone();
             let id = hit.id.clone();
