@@ -455,20 +455,12 @@ impl SafOps for AndroidSafBridge {
         with_env(|env, _activity| {
             let resolver = resolver(env, _activity)?;
             let tree = jstring(env, tree_uri)?;
-            let tree_uri_obj = env
-                .call_static_method(
-                    "android/net/Uri",
-                    "parse",
-                    "(Ljava/lang/String;)Landroid/net/Uri;",
-                    &[JValue::Object(&tree)],
-                )
-                .map_err(|e| e.to_string())?
-                .l()
-                .map_err(|e| e.to_string())?;
+            let tree_uri_obj = env.call_static_method("android/net/Uri","parse","(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&tree)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
 
-            // Get source name
             let src_s = jstring(env, doc_uri)?;
             let src_uri = env.call_static_method("android/net/Uri","parse","(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&src_s)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+
+            // name
             let projection = env.new_object_array(1, "java/lang/String", JObject::null()).map_err(|e| e.to_string())?;
             let col = jstring(env, "_display_name")?;
             env.set_object_array_element(&projection, 0, col).map_err(|e| e.to_string())?;
@@ -483,13 +475,12 @@ impl SafOps for AndroidSafBridge {
                 let _ = env.call_method(&cursor, "close", "()V", &[]);
             }
 
-            // Resolve destination directory document id (create dirs as needed)
+            // resolve/create destination dir
             let mut current_doc_id = {
                 let root_id = env.call_static_method("android/provider/DocumentsContract","getTreeDocumentId","(Landroid/net/Uri;)Ljava/lang/String;", &[JValue::Object(&tree_uri_obj)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
                 get_string(env, root_id)?
             };
             for part in dest_dir_path.split('/').filter(|p| !p.is_empty()) {
-                // list children and find dir
                 let parent_id_j = jstring(env, &current_doc_id)?;
                 let children_uri = env.call_static_method("android/provider/DocumentsContract","buildChildDocumentsUriUsingTree","(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&tree_uri_obj), JValue::Object(&parent_id_j)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
                 let proj = env.new_object_array(3, "java/lang/String", JObject::null()).map_err(|e| e.to_string())?;
@@ -512,7 +503,6 @@ impl SafOps for AndroidSafBridge {
                     let _ = env.call_method(&cur,"close","()V",&[]);
                 }
                 if let Some(id)=found { current_doc_id=id; continue; }
-                // create directory
                 let parent_id_j = jstring(env, &current_doc_id)?;
                 let parent_uri = env.call_static_method("android/provider/DocumentsContract","buildDocumentUriUsingTree","(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&tree_uri_obj), JValue::Object(&parent_id_j)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
                 let mime = jstring(env, "vnd.android.document/directory")?;
@@ -523,15 +513,23 @@ impl SafOps for AndroidSafBridge {
             }
 
             // Read source content
-            let content = {
+            let content_bytes: Vec<u8> = {
                 let src_s = jstring(env, doc_uri)?;
                 let src_uri = env.call_static_method("android/net/Uri","parse","(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&src_s)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
                 let is = env.call_method(&resolver,"openInputStream","(Landroid/net/Uri;)Ljava/io/InputStream;", &[JValue::Object(&src_uri)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
-                let bytes = env.call_static_method("android/os/FileUtils","readBytes","(Ljava/io/InputStream;)[B",&[JValue::Object(&is)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let mut chunk = env.new_byte_array(8192).map_err(|e| e.to_string())?;
+                let mut buf: Vec<u8> = Vec::new();
+                loop {
+                    let chunk_obj = JObject::from(chunk);
+                    let n = env.call_method(&is, "read", "([B)I", &[JValue::Object(&chunk_obj)]).map_err(|e| e.to_string())?.i().map_err(|e| e.to_string())?;
+                    chunk = parallax::android::jni::objects::JByteArray::from(chunk_obj);
+                    if n <= 0 { break; }
+                    let mut tmp = vec![0i8; n as usize];
+                    env.get_byte_array_region(&chunk, 0, &mut tmp).map_err(|e| e.to_string())?;
+                    buf.extend(tmp.iter().map(|b| *b as u8));
+                }
                 let _ = env.call_method(&is,"close","()V",&[]);
-                let arr: parallax::android::jni::objects::JByteArray = bytes.into();
-                let vec = env.convert_byte_array(arr).map_err(|e| e.to_string())?;
-                String::from_utf8_lossy(&vec).into_owned()
+                buf
             };
 
             // Create new file in dest dir
@@ -540,10 +538,9 @@ impl SafOps for AndroidSafBridge {
             let mime = jstring(env, "text/markdown")?;
             let nm = jstring(env, &name)?;
             let new_doc = env.call_static_method("android/provider/DocumentsContract","createDocument","(Landroid/content/ContentResolver;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&resolver), JValue::Object(&parent_uri), JValue::Object(&mime), JValue::Object(&nm)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
-            // write
             let mode = jstring(env, "w")?;
             let os = env.call_method(&resolver,"openOutputStream","(Landroid/net/Uri;Ljava/lang/String;)Ljava/io/OutputStream;", &[JValue::Object(&new_doc), JValue::Object(&mode)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
-            let bytes = env.byte_array_from_slice(content.as_bytes()).map_err(|e| e.to_string())?;
+            let bytes = env.byte_array_from_slice(&content_bytes).map_err(|e| e.to_string())?;
             let bytes_obj = JObject::from(bytes);
             env.call_method(&os,"write","([B)V",&[JValue::Object(&bytes_obj)]).map_err(|e| e.to_string())?;
             let _ = env.call_method(&os,"close","()V",&[]);
