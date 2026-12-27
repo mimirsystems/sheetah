@@ -480,6 +480,8 @@ impl SafOps for AndroidSafBridge {
                 let root_id = env.call_static_method("android/provider/DocumentsContract","getTreeDocumentId","(Landroid/net/Uri;)Ljava/lang/String;", &[JValue::Object(&tree_uri_obj)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
                 get_string(env, root_id)?
             };
+            let dest_dir_path = dest_dir_path.trim().trim_matches('/');
+            let dest_dir_path = dest_dir_path.strip_prefix("notes/").or_else(|| dest_dir_path.strip_prefix("notes")).unwrap_or(dest_dir_path);
             for part in dest_dir_path.split('/').filter(|p| !p.is_empty()) {
                 let parent_id_j = jstring(env, &current_doc_id)?;
                 let children_uri = env.call_static_method("android/provider/DocumentsContract","buildChildDocumentsUriUsingTree","(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&tree_uri_obj), JValue::Object(&parent_id_j)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
@@ -552,7 +554,9 @@ impl SafOps for AndroidSafBridge {
 
             let uri = env.call_method(&new_doc, "toString", "()Ljava/lang/String;", &[]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
             let uri = get_string(env, uri)?;
-            let rel_path = if dest_dir_path.trim().is_empty() { name.clone() } else { format!("{}/{}", dest_dir_path.trim_matches('/'), name) };
+            let dest_norm = dest_dir_path.trim().trim_matches('/');
+            let dest_norm = dest_norm.strip_prefix("notes/").or_else(|| (dest_norm == "notes").then_some("")).unwrap_or(dest_norm);
+            let rel_path = if dest_norm.is_empty() { name.clone() } else { format!("{}/{}", dest_norm, name) };
             Ok(SafDoc { uri, name: name.clone(), path: rel_path, last_modified_ms: None, size: None })
         }).map_err(SheetahError::NoteStoreError)
     }
