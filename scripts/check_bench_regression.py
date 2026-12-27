@@ -56,6 +56,8 @@ EXPECTED = [
     "sqlite flush after set_data one cell (1 table x 1k rows)",
     "vault list_notes (200 notes, warm cache)",
     "vault list_notes after one put_note (200 notes)",
+    "search warm index cold disk cache (500 notes)",
+    "search warm index hot disk cache (500 notes)",
     # Command->ready dispatch (docs/performance.md: command->ready).
     "command dispatch MoveSelection (small 10 rows)",
     "command dispatch MoveSelection (medium 200 rows)",
@@ -103,6 +105,9 @@ CEILINGS_NS = {
     # to full rescan-and-reparse after a single own write costs far more.
     "vault list_notes (200 notes, warm cache)": 10e6,
     "vault list_notes after one put_note (200 notes)": 10e6,
+    # Search warm-index disk cache: temp-dir file I/O on shared runners.
+    "search warm index cold disk cache (500 notes)": 300e6,
+    "search warm index hot disk cache (500 notes)": 300e6,
     # Dev-profile dispatch ceilings (generous; catch blowups, not noise).
     "command dispatch MoveSelection (small 10 rows)": 50e6,
     "command dispatch MoveSelection (medium 200 rows)": 50e6,
