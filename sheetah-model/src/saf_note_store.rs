@@ -7,8 +7,7 @@
 
 use crate::error::{Result, SheetahError};
 use crate::note::{
-    frontmatter_uid_status, NoteId, NoteSummary, NoteUid, ParsedNote, UidStatus, ensure_note_uid,
-    normalize_note_id, parse_note,
+    NoteId, NoteSummary, NoteUid, ParsedNote, ensure_note_uid, normalize_note_id, parse_note,
 };
 use crate::note_store::NoteStore;
 use async_trait::async_trait;
@@ -42,6 +41,9 @@ pub trait SafOps: Debug + Send + Sync {
     async fn rename_doc(&self, doc_uri: &str, new_display_name: &str) -> Result<SafDoc>;
     async fn move_doc(&self, _tree_uri: &str, _doc_uri: &str, _dest_dir_path: &str) -> Result<SafDoc> {
         Err(SheetahError::NoteStoreError("saf move not supported".to_string()))
+    }
+    async fn remove_doc_by_path(&self, _tree_uri: &str, _path: &str) -> Result<()> {
+        Err(SheetahError::NoteStoreError("saf delete by path not supported".to_string()))
     }
 }
 
@@ -352,7 +354,7 @@ impl NoteStore for SafNoteStore {
         let docs_cached = self.docs_cache.lock().expect("saf docs cache lock").clone();
         eprintln!("sheetah: list_notes cache={} docs_cache={} disk={:?}", cached.is_some(), docs_cached.is_some(), self.disk_cache_path);
         if let (Some(cached), Some(_)) = (&cached, &docs_cached) {
-            return Ok(cached.into_iter().map(|n| n.summary.clone()).collect());
+            return Ok(cached.iter().map(|n| n.summary.clone()).collect());
         }
         if cached.is_none() {
             if let Some(disk) = self.load_disk_cache() {
@@ -435,12 +437,16 @@ impl NoteStore for SafNoteStore {
             .iter()
             .find(|n| &n.summary.id.uid == uid)
             .ok_or(SheetahError::NoteNotFound(*uid))?;
-        let mut source = self.store.read_doc(&entry.uri).await?;
-        let mut tries = 0usize;
-        while source.is_empty() && tries < 4 {
-            tries += 1;
-            source = self.store.read_doc(&entry.uri).await?;
-        }
+        let source = match self.store.read_doc(&entry.uri).await {
+            Ok(s) => s,
+            Err(err) => {
+                if let Some(c) = self.cache.lock().expect("saf notes cache lock").as_mut() {
+                    c.retain(|n| n.summary.id.uid != *uid);
+                }
+                self.save_disk_cache(&self.cache.lock().expect("saf notes cache lock").clone().unwrap_or_default());
+                return Err(err);
+            }
+        };
         let mut parsed = parse_note(entry.summary.id.as_str(), &source)?;
         parsed.bind_uid(*uid);
         Ok(parsed)
@@ -570,11 +576,11 @@ impl NoteStore for SafNoteStore {
         let source = self.store.read_doc(&moved.uri).await?;
         let mut parsed = parse_note(entry.summary.id.name.as_str(), &source)?;
         parsed.bind_uid(*uid);
-        if let Some(c) = self.cache.lock().expect("saf notes cache lock").as_mut() {
-            if let Some(n) = c.iter_mut().find(|n| n.summary.id.uid == *uid) {
-                n.uri = moved.uri.clone();
-                n.summary.title = moved.path.strip_suffix(".md").unwrap_or(&moved.path).to_string();
-            }
+        if let Some(c) = self.cache.lock().expect("saf notes cache lock").as_mut()
+            && let Some(n) = c.iter_mut().find(|n| n.summary.id.uid == *uid)
+        {
+            n.uri = moved.uri.clone();
+            n.summary.title = moved.path.strip_suffix(".md").unwrap_or(&moved.path).to_string();
         }
         self.save_disk_cache(&self.cache.lock().expect("saf notes cache lock").clone().unwrap_or_default());
         Ok(parsed)

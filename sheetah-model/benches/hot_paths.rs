@@ -887,7 +887,7 @@ fn bench_startup_paths(c: &mut Criterion) {
                 {
                     let mut s = store.write().await;
                     for i in 0..500 {
-                        let id = NoteId::new(NoteUid::new(), &format!("note-{i}")).unwrap();
+                        let id = NoteId::new(NoteUid::new(), format!("note-{i}")).unwrap();
                         let body = format!("# Note {i}\n\nBody text {i} with some searchable content.");
                         s.put_note(&id, body).await.unwrap();
                     }
@@ -905,7 +905,7 @@ fn bench_startup_paths(c: &mut Criterion) {
     runtime.block_on(async {
         let mut s = store.write().await;
         for i in 0..500 {
-            let id = NoteId::new(NoteUid::new(), &format!("note-{i}")).unwrap();
+            let id = NoteId::new(NoteUid::new(), format!("note-{i}")).unwrap();
             let body = format!("# Note {i}\n\nBody text {i} with some searchable content.");
             s.put_note(&id, body).await.unwrap();
         }
