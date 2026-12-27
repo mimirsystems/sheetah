@@ -445,6 +445,120 @@ impl SafOps for AndroidSafBridge {
             })
         }).map_err(SheetahError::NoteStoreError)
     }
+
+    async fn move_doc(
+        &self,
+        tree_uri: &str,
+        doc_uri: &str,
+        dest_dir_path: &str,
+    ) -> Result<SafDoc, SheetahError> {
+        with_env(|env, _activity| {
+            let resolver = resolver(env, _activity)?;
+            let tree = jstring(env, tree_uri)?;
+            let tree_uri_obj = env
+                .call_static_method(
+                    "android/net/Uri",
+                    "parse",
+                    "(Ljava/lang/String;)Landroid/net/Uri;",
+                    &[JValue::Object(&tree)],
+                )
+                .map_err(|e| e.to_string())?
+                .l()
+                .map_err(|e| e.to_string())?;
+
+            // Get source name
+            let src_s = jstring(env, doc_uri)?;
+            let src_uri = env.call_static_method("android/net/Uri","parse","(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&src_s)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            let projection = env.new_object_array(1, "java/lang/String", JObject::null()).map_err(|e| e.to_string())?;
+            let col = jstring(env, "_display_name")?;
+            env.set_object_array_element(&projection, 0, col).map_err(|e| e.to_string())?;
+            let cursor = env.call_method(&resolver, "query", "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;", &[JValue::Object(&src_uri), JValue::Object(&projection), JValue::Object(&JObject::null()), JValue::Object(&JObject::null()), JValue::Object(&JObject::null())]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            let mut name = "note.md".to_string();
+            if !cursor.is_null() {
+                let has = env.call_method(&cursor, "moveToNext", "()Z", &[]).map_err(|e| e.to_string())?.z().map_err(|e| e.to_string())?;
+                if has {
+                    let n = env.call_method(&cursor, "getString", "(I)Ljava/lang/String;", &[JValue::Int(0)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                    name = get_string(env, n)?;
+                }
+                let _ = env.call_method(&cursor, "close", "()V", &[]);
+            }
+
+            // Resolve destination directory document id (create dirs as needed)
+            let mut current_doc_id = {
+                let root_id = env.call_static_method("android/provider/DocumentsContract","getTreeDocumentId","(Landroid/net/Uri;)Ljava/lang/String;", &[JValue::Object(&tree_uri_obj)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                get_string(env, root_id)?
+            };
+            for part in dest_dir_path.split('/').filter(|p| !p.is_empty()) {
+                // list children and find dir
+                let parent_id_j = jstring(env, &current_doc_id)?;
+                let children_uri = env.call_static_method("android/provider/DocumentsContract","buildChildDocumentsUriUsingTree","(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&tree_uri_obj), JValue::Object(&parent_id_j)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let proj = env.new_object_array(3, "java/lang/String", JObject::null()).map_err(|e| e.to_string())?;
+                let c0=jstring(env,"document_id")?; let c1=jstring(env,"_display_name")?; let c2=jstring(env,"mime_type")?;
+                env.set_object_array_element(&proj,0,c0).map_err(|e| e.to_string())?;
+                env.set_object_array_element(&proj,1,c1).map_err(|e| e.to_string())?;
+                env.set_object_array_element(&proj,2,c2).map_err(|e| e.to_string())?;
+                let cur = env.call_method(&resolver,"query","(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;", &[JValue::Object(&children_uri), JValue::Object(&proj), JValue::Object(&JObject::null()), JValue::Object(&JObject::null()), JValue::Object(&JObject::null())]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let mut found: Option<String> = None;
+                if !cur.is_null() {
+                    loop {
+                        let has = env.call_method(&cur, "moveToNext", "()Z", &[]).map_err(|e| e.to_string())?.z().map_err(|e| e.to_string())?;
+                        if !has { break; }
+                        let id = env.call_method(&cur,"getString","(I)Ljava/lang/String;", &[JValue::Int(0)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                        let nm = env.call_method(&cur,"getString","(I)Ljava/lang/String;", &[JValue::Int(1)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                        let mt = env.call_method(&cur,"getString","(I)Ljava/lang/String;", &[JValue::Int(2)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                        let id = get_string(env,id)?; let nm=get_string(env,nm)?; let mt=get_string(env,mt)?;
+                        if mt=="vnd.android.document/directory" && nm==part { found=Some(id); break; }
+                    }
+                    let _ = env.call_method(&cur,"close","()V",&[]);
+                }
+                if let Some(id)=found { current_doc_id=id; continue; }
+                // create directory
+                let parent_id_j = jstring(env, &current_doc_id)?;
+                let parent_uri = env.call_static_method("android/provider/DocumentsContract","buildDocumentUriUsingTree","(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&tree_uri_obj), JValue::Object(&parent_id_j)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let mime = jstring(env, "vnd.android.document/directory")?;
+                let nm = jstring(env, part)?;
+                let new_dir = env.call_static_method("android/provider/DocumentsContract","createDocument","(Landroid/content/ContentResolver;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&resolver), JValue::Object(&parent_uri), JValue::Object(&mime), JValue::Object(&nm)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let new_id = env.call_static_method("android/provider/DocumentsContract","getDocumentId","(Landroid/net/Uri;)Ljava/lang/String;", &[JValue::Object(&new_dir)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                current_doc_id = get_string(env, new_id)?;
+            }
+
+            // Read source content
+            let content = {
+                let src_s = jstring(env, doc_uri)?;
+                let src_uri = env.call_static_method("android/net/Uri","parse","(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&src_s)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let is = env.call_method(&resolver,"openInputStream","(Landroid/net/Uri;)Ljava/io/InputStream;", &[JValue::Object(&src_uri)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let bytes = env.call_static_method("android/os/FileUtils","readBytes","(Ljava/io/InputStream;)[B",&[JValue::Object(&is)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+                let _ = env.call_method(&is,"close","()V",&[]);
+                let arr: parallax::android::jni::objects::JByteArray = bytes.into();
+                let vec = env.convert_byte_array(arr).map_err(|e| e.to_string())?;
+                String::from_utf8_lossy(&vec).into_owned()
+            };
+
+            // Create new file in dest dir
+            let parent_id_j = jstring(env, &current_doc_id)?;
+            let parent_uri = env.call_static_method("android/provider/DocumentsContract","buildDocumentUriUsingTree","(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&tree_uri_obj), JValue::Object(&parent_id_j)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            let mime = jstring(env, "text/markdown")?;
+            let nm = jstring(env, &name)?;
+            let new_doc = env.call_static_method("android/provider/DocumentsContract","createDocument","(Landroid/content/ContentResolver;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&resolver), JValue::Object(&parent_uri), JValue::Object(&mime), JValue::Object(&nm)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            // write
+            let mode = jstring(env, "w")?;
+            let os = env.call_method(&resolver,"openOutputStream","(Landroid/net/Uri;Ljava/lang/String;)Ljava/io/OutputStream;", &[JValue::Object(&new_doc), JValue::Object(&mode)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            let bytes = env.byte_array_from_slice(content.as_bytes()).map_err(|e| e.to_string())?;
+            let bytes_obj = JObject::from(bytes);
+            env.call_method(&os,"write","([B)V",&[JValue::Object(&bytes_obj)]).map_err(|e| e.to_string())?;
+            let _ = env.call_method(&os,"close","()V",&[]);
+
+            // delete old
+            let src_s = jstring(env, doc_uri)?;
+            let src_uri = env.call_static_method("android/net/Uri","parse","(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&src_s)]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            let _ = env.call_static_method("android/provider/DocumentsContract","deleteDocument","(Landroid/content/ContentResolver;Landroid/net/Uri;)Z", &[JValue::Object(&resolver), JValue::Object(&src_uri)]);
+
+            let uri = env.call_method(&new_doc, "toString", "()Ljava/lang/String;", &[]).map_err(|e| e.to_string())?.l().map_err(|e| e.to_string())?;
+            let uri = get_string(env, uri)?;
+            let rel_path = if dest_dir_path.trim().is_empty() { name.clone() } else { format!("{}/{}", dest_dir_path.trim_matches('/'), name) };
+            Ok(SafDoc { uri, name: name.clone(), path: rel_path, last_modified_ms: None, size: None })
+        }).map_err(SheetahError::NoteStoreError)
+    }
 }
 
 /// Best-effort launch of ACTION_OPEN_DOCUMENT_TREE so the user can pick a vault.
