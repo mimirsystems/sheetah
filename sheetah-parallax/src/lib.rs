@@ -1310,6 +1310,7 @@ struct Demo {
     pending_begin_new_folder: bool,
     pending_begin_file_rename: bool,
     pending_begin_delete_folder: bool,
+    focus_palette_field: bool,
     line_field: Entity<TextField>,
     cell_field: Entity<TextField>,
     rename_field: Entity<TextField>,
@@ -2593,6 +2594,7 @@ impl Demo {
             pending_begin_new_folder: false,
             pending_begin_file_rename: false,
             pending_begin_delete_folder: false,
+            focus_palette_field: false,
             line_field,
             cell_field,
             rename_field,
@@ -3294,6 +3296,7 @@ impl Demo {
     fn open_note_search(&mut self, cx: &mut Context<Self>) {
         self.workspace.notes().begin_search();
         self.seed_palette_for_note_search = true;
+        self.focus_palette_field = true;
         // Show metadata results immediately.
         let notes = self.workspace.notes().clone();
         self.run_on_worker(
@@ -4719,7 +4722,7 @@ impl Demo {
                     cx,
                     async move {
                         if let Err(error) = notes.select_note_by_name(&work_name).await {
-                            log::error!("delete note: select {work_name} failed: {error}");
+                            log::warn!("delete note: select {work_name} failed: {error}; trying direct delete");
                         }
                         if let Err(error) = notes.delete_note().await {
                             log::error!("delete note {work_name} failed: {error}");
@@ -8126,6 +8129,10 @@ impl Render for Demo {
             self.pending_palette_clear = false;
             self.palette_field
                 .update(cx, |field, cx| field.set_text("", window, cx));
+        }
+        if self.focus_palette_field {
+            self.focus_palette_field = false;
+            self.palette_field.update(cx, |field, cx| field.focus(window, cx));
         }
         if self.seed_palette_for_note_search {
             self.seed_palette_for_note_search = false;

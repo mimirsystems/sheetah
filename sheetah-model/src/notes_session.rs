@@ -1664,47 +1664,53 @@ impl<S: NoteStore> NotesSession<S> {
             }
         }
         // Prioritize currently selected note for perceived responsiveness.
-        if let Some(selected_uid) = selected_uid {
-            if let Some(pos) = notes.iter().position(|n| n.id.uid == selected_uid) {
-                let selected = notes.remove(pos);
-                notes.insert(0, selected);
-            }
+        if let Some(selected_uid) = selected_uid
+            && let Some(pos) = notes.iter().position(|n| n.id.uid == selected_uid)
+        {
+            let selected = notes.remove(pos);
+            notes.insert(0, selected);
         }
 
         // Try loading a persisted index (fast cold start).
         let index_cache_file = cache_file.as_ref().map(|p| p.with_extension("index.json"));
-        if let Some(path) = &index_cache_file {
-            if let Ok(text) = tokio::fs::read_to_string(path).await {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                    let manifest_ok = v
-                        .get("manifest")
-                        .and_then(|m| m.as_array())
-                        .is_some_and(|saved| {
-                            saved.len() == notes.len()
-                                && saved.iter().all(|m| {
-                                    let uid = m.get("uid").and_then(|x| x.as_str()).unwrap_or("");
-                                    let name = m.get("name").and_then(|x| x.as_str()).unwrap_or("");
-                                    notes.iter().any(|n| n.id.uid.to_string() == uid && n.id.name.as_str() == name)
-                                })
-                                && notes.iter().all(|n| {
-                                    let uid = n.id.uid.to_string();
-                                    saved.iter().any(|m| m.get("uid").and_then(|x| x.as_str()) == Some(uid.as_str()))
-                                })
-                        });
-                    if manifest_ok {
-                        if let Some(index_val) = v.get("index") {
-                            if let Ok(index) = serde_json::from_value::<crate::search_index::TextSearchIndex>(index_val.clone()) {
-                                *self.search_cache.lock().expect("search cache lock") = Some(SearchCache {
-                                    index,
-                                    summaries: notes.clone(),
-                                    last_literal: None,
-                                });
-                                progress(total, total);
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
+        if let Some(path) = &index_cache_file
+            && let Ok(text) = tokio::fs::read_to_string(path).await
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
+        {
+            eprintln!("sheetah: checking index cache manifest for {} notes", notes.len());
+            let manifest_ok = v
+                .get("manifest")
+                .and_then(|m| m.as_array())
+                .is_some_and(|saved| {
+                    saved.len() == notes.len()
+                        && saved.iter().all(|m| {
+                            let uid = m.get("uid").and_then(|x| x.as_str()).unwrap_or("");
+                            let name = m.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                            notes.iter().any(|n| {
+                                n.id.uid.to_string() == uid && n.id.name.as_str() == name
+                            })
+                        })
+                        && notes.iter().all(|n| {
+                            let uid = n.id.uid.to_string();
+                            saved
+                                .iter()
+                                .any(|m| m.get("uid").and_then(|x| x.as_str()) == Some(uid.as_str()))
+                        })
+                });
+            if manifest_ok
+                && let Some(index_val) = v.get("index")
+                && let Ok(index) =
+                    serde_json::from_value::<crate::search_index::TextSearchIndex>(
+                        index_val.clone(),
+                    )
+            {
+                *self.search_cache.lock().expect("search cache lock") = Some(SearchCache {
+                    index,
+                    summaries: notes.clone(),
+                    last_literal: None,
+                });
+                progress(total, total);
+                return Ok(());
             }
         }
 
@@ -1719,24 +1725,29 @@ impl<S: NoteStore> NotesSession<S> {
 
         let mut cached_bodies: std::collections::HashMap<String, CacheEntry> =
             std::collections::HashMap::new();
-        if let Some(path) = &cache_file {
-            if let Ok(text) = tokio::fs::read_to_string(path).await {
-                // v2: {"v":2,"entries":{uid:{body,name}}}
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                    if let Some(entries) = v.get("entries").and_then(|e| e.as_object()) {
-                        for (k, val) in entries {
-                            if let Ok(entry) = serde_json::from_value::<CacheEntry>(val.clone()) {
-                                cached_bodies.insert(k.clone(), entry);
-                            }
-                        }
-                    } else if let Ok(map) =
-                        serde_json::from_str::<std::collections::HashMap<String, String>>(&text)
-                    {
-                        // v1 compat: uid -> body
-                        for (k, body) in map {
-                            cached_bodies.insert(k, CacheEntry { body, name: String::new(), sig: String::new() });
-                        }
+        if let Some(path) = &cache_file
+            && let Ok(text) = tokio::fs::read_to_string(path).await
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
+        {
+            if let Some(entries) = v.get("entries").and_then(|e| e.as_object()) {
+                for (k, val) in entries {
+                    if let Ok(entry) = serde_json::from_value::<CacheEntry>(val.clone()) {
+                        cached_bodies.insert(k.clone(), entry);
                     }
+                }
+            } else if let Ok(map) =
+                serde_json::from_str::<std::collections::HashMap<String, String>>(&text)
+            {
+                // v1 compat: uid -> body
+                for (k, body) in map {
+                    cached_bodies.insert(
+                        k,
+                        CacheEntry {
+                            body,
+                            name: String::new(),
+                            sig: String::new(),
+                        },
+                    );
                 }
             }
         }

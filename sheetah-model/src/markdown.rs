@@ -713,11 +713,11 @@ pub fn render_markdown(source: &str) -> MarkdownDocument {
         if line.kind != MarkdownLineKind::ListItem {
             continue;
         }
-        if line.task.is_none() {
-            if let Some(state) = detect_extended_task(line) {
-                // Avoid turning plain "[link]" text into a task: only accept known states.
-                line.task = Some(TaskMarker { index: 0, state });
-            }
+        if line.task.is_none()
+            && let Some(state) = detect_extended_task(line)
+        {
+            // Avoid turning plain "[link]" text into a task: only accept known states.
+            line.task = Some(TaskMarker { index: 0, state });
         }
         if let Some(task) = line.task.as_mut() {
             task.index = task_index;
