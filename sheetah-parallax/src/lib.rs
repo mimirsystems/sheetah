@@ -59,9 +59,10 @@ fn build_any_note_store(
                         vault_str.into_owned(),
                         std::sync::Arc::new(crate::android_saf::AndroidSafBridge),
                     );
-                    if let Some(dir) = session.workspace_dir() {
-                        store = store.with_disk_cache(dir.join("saf-notes-cache.json"));
-                    }
+                    let cache_dir = session
+                        .workspace_dir()
+                        .unwrap_or_else(|| std::path::PathBuf::from("/data/data/dev.sheetah.parallax/files"));
+                    store = store.with_disk_cache(cache_dir.join("saf-notes-cache.json"));
                     frontend::AnyNoteStore::Saf(store)
                 }
                 #[cfg(not(target_os = "android"))]
@@ -4502,6 +4503,7 @@ impl Demo {
         let Some(chosen) = chosen else {
             return;
         };
+        log::info!("sheetah: palette flow choice id={} chosen={}", flow_snapshot.id, chosen);
         if flow_snapshot.id == "folder-delete" {
             if flow_snapshot.answers.is_empty() {
                 if let Some(flow) = self.palette_flow.as_mut() {
