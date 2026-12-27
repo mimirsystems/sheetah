@@ -2864,8 +2864,11 @@ impl Demo {
             tree_rename_sub,
         ];
         if let Some(files) = demo.load_cached_tree_files() {
+            log::info!("sheetah: loaded cached tree ({} files)", files.len());
             demo.files = files;
             demo.rebuild_tree();
+        } else {
+            log::info!("sheetah: no cached tree");
         }
         demo.pinned_commands = demo.load_pinned_commands();
         demo.start_startup(cx, root);
