@@ -899,7 +899,11 @@ pub fn notes_status_line(state: &NotesState) -> String {
 pub fn notes_help_line(state: &NotesState) -> &'static str {
     match state.input_mode() {
         NotesInputMode::Editing => {
-            "type to edit  ←↑↓→ move  Shift select  Ctrl+S save  Ctrl+Z/Y undo/redo  Esc cancel"
+            if state.wikilink_query.is_some() {
+                "wikilink: ↑↓ select  Tab accept  type to filter  Ctrl+S save  Esc cancel"
+            } else {
+                "type to edit  ←↑↓→ move  Shift select  Ctrl+S save  Ctrl+Z/Y undo/redo  Esc cancel"
+            }
         }
         NotesInputMode::TagFilter => "type #tag  Enter apply  Esc cancel",
         NotesInputMode::Search => "type to search  ↑↓ move  Enter open  Esc close",
