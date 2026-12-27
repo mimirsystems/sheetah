@@ -2356,6 +2356,39 @@ impl<S: NoteStore> NotesSession<S> {
     /// file/index entry), its frontmatter title becomes the new name, and every other note's
     /// name-based links to it are rewritten so nothing dangles. Cached labels refresh lazily
     /// with the reloaded list.
+    pub async fn move_selected_note(&self, dest_dir: &str) -> Result<()> {
+        let selected = self.with_state(|s| s.selected.clone());
+        let Some(id) = selected else { return Err(SheetahError::NoteStoreError("no note selected".to_string())); };
+        let expected = self.bump();
+        let store = Arc::clone(&self.store);
+        let dest_dir = dest_dir.to_string();
+        let result = async move {
+            let mut store = store.write().await;
+            let note = store.move_note(&id.uid, &dest_dir).await?;
+            let view = load_note_view(&*store, &note).await?;
+            let notes = store.list_notes().await?;
+            let report = store.identity_report();
+            Ok::<_, SheetahError>((notes, note, view, report))
+        }
+        .await;
+        match result {
+            Ok((notes, note, view, report)) => {
+                self.try_apply(expected, |state| {
+                    state.replace_notes(notes);
+                    state.load_note(&note, view);
+                    state.identity_report = report;
+                    state.status = "moved".to_owned();
+                });
+                self.clear_history();
+                Ok(())
+            }
+            Err(error) => {
+                self.apply_error(expected, &error);
+                Err(error)
+            }
+        }
+    }
+
     pub async fn rename_note(&self, name: &str) -> Result<()> {
         self.invalidate_search_cache();
         let Some(old_id) = self
