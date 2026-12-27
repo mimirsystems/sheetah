@@ -1926,6 +1926,7 @@ impl Demo {
         self.workspace
             .spreadsheet()
             .set_status("Indexing notes vault…".to_string());
+        #[cfg(feature = "backend-sqlite")]
         let prefs_dir = self.persistent_dir.clone();
         self.run_on_worker(
             cx,
@@ -1959,6 +1960,7 @@ impl Demo {
                 let _ = this.workspace.sync_tables(&backend_name, &st.tables);
                 this.tree_view = TreeView::new(this.workspace.tree());
                 this.refresh_tree(cx);
+                #[cfg(feature = "backend-sqlite")]
                 this.sync_notes_workspace(cx);
                 this.sync_note_tab_to_selection(cx);
                 let note_count = this.workspace.notes().with_state(|s| s.notes.len());
@@ -3496,6 +3498,7 @@ impl Demo {
         let notes_for_open = notes.clone();
         self.workspace.replace_notes(notes);
         let last_opened = self.last_recorded_note.clone();
+        #[cfg(feature = "backend-sqlite")]
         let prefs_dir = self.persistent_dir.clone();
         self.run_on_worker(
             cx,
@@ -3916,6 +3919,7 @@ impl Demo {
             },
             |this, cx, ()| {
                 this.refresh_tree(cx);
+                #[cfg(feature = "backend-sqlite")]
                 this.sync_notes_workspace(cx);
                 this.sync_note_tab_to_selection(cx);
                 let note_count = this.workspace.notes().with_state(|s| s.notes.len());
