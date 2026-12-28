@@ -1044,7 +1044,7 @@ impl SheetahApp {
         cx.spawn(
             async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
                 if let Ok(results) = task.await {
-                    let _ = cx.update(|cx| {
+                    cx.update(|cx| {
                         if let Some(this) = this.upgrade() {
                             this.update(cx, |this, cx| {
                                 this.global_search_results = results;
@@ -1095,7 +1095,7 @@ impl SheetahApp {
                     cx.spawn(
                         async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
                             let _ = task.await;
-                            let _ = cx.update(|cx| {
+                            cx.update(|cx| {
                                 if let Some(this) = this.upgrade() {
                                     this.update(cx, |this, cx| {
                                         this.view = AppView::Tables;
