@@ -2276,6 +2276,28 @@ async fn wikilink_autocomplete_accepts_best_matching_alias() {
 }
 
 #[tokio::test]
+async fn wikilink_autocomplete_can_be_dismissed() {
+    let store = Arc::new(RwLock::new(InMemoryNoteStore::new()));
+    let session = NotesSession::opened(store).await.expect("session opens");
+    session
+        .create_note("Trip Plan", "---\ntitle: Trip Plan\n---\n\n")
+        .await
+        .unwrap();
+    session
+        .create_note("Other", "---\ntitle: Other\n---\n\n")
+        .await
+        .unwrap();
+    session.select_note_by_name("Other").await.unwrap();
+    session.start_edit();
+    session.set_draft("See [[Trip");
+    assert!(session.state().wikilink_query.is_some());
+    session.dismiss_wikilink_suggestions();
+    let state = session.state();
+    assert!(state.wikilink_query.is_none());
+    assert!(state.wikilink_suggestions.is_empty());
+}
+
+#[tokio::test]
 async fn open_daily_note_uses_template_path() {
     let dir = std::env::temp_dir().join(format!("sheetah-daily-{}", uuid_like()));
     std::fs::create_dir_all(&dir).expect("dir");
