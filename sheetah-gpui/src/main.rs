@@ -4832,15 +4832,12 @@ impl SheetahApp {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(format!(
-                                        "Wikilink [[{}]] — Tab accept, ↑↓ select",
-                                        query
-                                    )),
-                            )
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                format!(
+                                    "Wikilink [[{}]] — Tab accept, ↑↓ select, Esc dismiss",
+                                    query
+                                ),
+                            ))
                             .into_any_element(),
                     );
                     for (ix, suggestion) in state.wikilink_suggestions.iter().enumerate() {

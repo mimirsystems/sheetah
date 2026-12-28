@@ -134,6 +134,8 @@ pub struct NotesState {
     pub wikilink_suggestions: Vec<NoteSummary>,
     /// Selected suggestion index.
     pub wikilink_selected: usize,
+    /// Query dismissed by the user (prevents immediate re-suggest until context changes).
+    pub wikilink_dismissed_query: Option<String>,
 }
 
 fn fuzzy_match_score(query: &str, candidate: &str) -> Option<i64> {
@@ -155,8 +157,26 @@ fn refresh_wikilink_suggestions(state: &mut NotesState) {
         state.wikilink_query = None;
         state.wikilink_suggestions.clear();
         state.wikilink_selected = 0;
+        state.wikilink_dismissed_query = None;
         return;
     };
+    if state
+        .wikilink_dismissed_query
+        .as_ref()
+        .is_some_and(|dismissed| dismissed == &query)
+    {
+        state.wikilink_query = None;
+        state.wikilink_suggestions.clear();
+        state.wikilink_selected = 0;
+        return;
+    }
+    if state
+        .wikilink_dismissed_query
+        .as_ref()
+        .is_some_and(|dismissed| dismissed != &query)
+    {
+        state.wikilink_dismissed_query = None;
+    }
     let q = query.trim().to_ascii_lowercase();
     let mut scored: Vec<(i64, NoteSummary)> = Vec::new();
     for note in &state.notes {
@@ -2166,6 +2186,7 @@ impl<S: NoteStore> NotesSession<S> {
                 self.move_wikilink_suggestion(direction)
             }
             NotesCommand::SelectWikilinkSuggestion(index) => self.select_wikilink_suggestion(index),
+            NotesCommand::DismissWikilinkSuggestions => self.dismiss_wikilink_suggestions(),
             NotesCommand::BeginTagFilter => self.begin_tag_filter(),
             NotesCommand::SetTagFilterDraft(text) => self.set_tag_filter_draft(text),
             NotesCommand::PushTagFilterChar(ch) => self.push_tag_filter_char(ch),
@@ -2262,6 +2283,14 @@ impl<S: NoteStore> NotesSession<S> {
         let mut state = self.state.lock().expect("notes state lock");
         let len = state.wikilink_suggestions.len();
         state.wikilink_selected = if len == 0 { 0 } else { index.min(len - 1) };
+    }
+
+    pub fn dismiss_wikilink_suggestions(&self) {
+        let mut state = self.state.lock().expect("notes state lock");
+        state.wikilink_dismissed_query = state.wikilink_query.clone();
+        state.wikilink_query = None;
+        state.wikilink_suggestions.clear();
+        state.wikilink_selected = 0;
     }
 
     pub fn accept_wikilink_suggestion(&self) {

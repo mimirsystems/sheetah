@@ -900,7 +900,7 @@ pub fn notes_help_line(state: &NotesState) -> &'static str {
     match state.input_mode() {
         NotesInputMode::Editing => {
             if state.wikilink_query.is_some() {
-                "wikilink: ↑↓ select  Tab accept  type to filter  Ctrl+S save  Esc cancel"
+                "wikilink: ↑↓ select  Tab accept  type to filter  Esc dismiss  Ctrl+S save"
             } else {
                 "type to edit  ←↑↓→ move  Shift select  Ctrl+S save  Ctrl+Z/Y undo/redo  Esc cancel"
             }
