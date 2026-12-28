@@ -2268,10 +2268,9 @@ impl<S: NoteStore> NotesSession<S> {
                 {
                     if let Some(score) =
                         crate::note_search::fuzzy_score(q, candidate).map(i64::from)
+                        && best.as_ref().is_none_or(|(b, _)| score > *b)
                     {
-                        if best.as_ref().is_none_or(|(b, _)| score > *b) {
-                            best = Some((score, candidate.to_owned()));
-                        }
+                        best = Some((score, candidate.to_owned()));
                     }
                 }
                 best.map(|(_, s)| s).unwrap_or_else(|| n.title.clone())
