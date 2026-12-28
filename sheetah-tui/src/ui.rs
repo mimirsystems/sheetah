@@ -873,13 +873,37 @@ pub fn notes_status_line(state: &NotesState) -> String {
     if let Some(tag) = &state.tag_filter {
         line.push_str(&format!(" — #{tag}"));
     }
+    if let Some(query) = &state.wikilink_query {
+        let names: Vec<String> = state
+            .wikilink_suggestions
+            .iter()
+            .take(5)
+            .enumerate()
+            .map(|(i, n)| {
+                if i == state.wikilink_selected {
+                    format!("[{}]", n.title)
+                } else {
+                    n.title.clone()
+                }
+            })
+            .collect();
+        if names.is_empty() {
+            line.push_str(&format!(" — [[{}]] (no matches, Tab inserts link)", query));
+        } else {
+            line.push_str(&format!(" — [[{}]] {}", query, names.join(" ")));
+        }
+    }
     line
 }
 
 pub fn notes_help_line(state: &NotesState) -> &'static str {
     match state.input_mode() {
         NotesInputMode::Editing => {
-            "type to edit  ←↑↓→ move  Shift select  Ctrl+S save  Ctrl+Z/Y undo/redo  Esc cancel"
+            if state.wikilink_query.is_some() {
+                "wikilink: ↑↓ select  Tab accept  type to filter  Ctrl+S save  Esc cancel"
+            } else {
+                "type to edit  ←↑↓→ move  Shift select  Ctrl+S save  Ctrl+Z/Y undo/redo  Esc cancel"
+            }
         }
         NotesInputMode::TagFilter => "type #tag  Enter apply  Esc cancel",
         NotesInputMode::Search => "type to search  ↑↓ move  Enter open  Esc close",
