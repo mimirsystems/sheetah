@@ -91,6 +91,8 @@ pub enum NotesCommand {
     MoveWikilinkSuggestion(i32),
     /// Select a wikilink autocomplete suggestion by index.
     SelectWikilinkSuggestion(usize),
+    /// Dismiss active wikilink autocomplete suggestions.
+    DismissWikilinkSuggestions,
 }
 
 /// What a frontend should do after resolving a notes key.
@@ -185,6 +187,9 @@ pub fn notes_key_action(
             let has_wikilink_suggestions = has_wikilink && !state.wikilink_suggestions.is_empty();
             match key {
                 "enter" => NotesKeyAction::Command(NotesCommand::InsertText("\n".to_owned())),
+                "escape" if has_wikilink => {
+                    NotesKeyAction::Command(NotesCommand::DismissWikilinkSuggestions)
+                }
                 "escape" => NotesKeyAction::Command(NotesCommand::CancelEdit),
                 "backspace" => NotesKeyAction::Command(NotesCommand::Backspace),
                 "delete" => NotesKeyAction::Command(NotesCommand::DeleteForward),
