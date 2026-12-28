@@ -6364,7 +6364,12 @@ impl Demo {
         let primary_foreground = cx.theme().colors.primary_foreground;
         let mut rows: Vec<AnyElement> = Vec::new();
         if self.global_search_results.is_empty() {
-            rows.push(div().text_sm().child("No matching notes or cells").into_any_element());
+            rows.push(
+                div()
+                    .text_sm()
+                    .child("No matching notes or cells")
+                    .into_any_element(),
+            );
         }
         for (ix, hit) in self.global_search_results.iter().enumerate() {
             let hit = hit.clone();
@@ -6392,7 +6397,9 @@ impl Demo {
                             .child(div().text_xs().child(badge))
                             .child(div().text_sm().child(hit.title.clone())),
                     )
-                    .when(!detail.is_empty(), |row| row.child(div().text_xs().child(detail)))
+                    .when(!detail.is_empty(), |row| {
+                        row.child(div().text_xs().child(detail))
+                    })
                     .id(ElementId::named_usize("global-search-hit", ix))
                     .on_click(cx.listener(move |this, _, _window, cx| {
                         cx.stop_propagation();
@@ -6435,7 +6442,11 @@ impl Demo {
             .into_any_element()
     }
 
-    fn open_global_search_hit(&mut self, hit: sheetah_model::GlobalSearchHit, cx: &mut Context<Self>) {
+    fn open_global_search_hit(
+        &mut self,
+        hit: sheetah_model::GlobalSearchHit,
+        cx: &mut Context<Self>,
+    ) {
         match hit.source {
             sheetah_model::GlobalHitSource::Note => {
                 if let Some(id) = hit.note_id {
@@ -6457,7 +6468,9 @@ impl Demo {
                 }
             }
             sheetah_model::GlobalHitSource::Table => {
-                if let (Some(table_id), Some(column), Some(row)) = (hit.table_id, hit.column, hit.row) {
+                if let (Some(table_id), Some(column), Some(row)) =
+                    (hit.table_id, hit.column, hit.row)
+                {
                     let session = self.workspace.spreadsheet().clone();
                     self.run_on_worker(
                         cx,
