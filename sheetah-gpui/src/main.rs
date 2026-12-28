@@ -1020,7 +1020,7 @@ impl SheetahApp {
                 if !needle.is_empty() {
                     for (row, row_cells) in state.cells.iter().enumerate() {
                         for (column, value) in row_cells.iter().enumerate() {
-                            if value.to_lowercase().contains(&needle) {
+                            if value.to_lowercase().contains(needle) {
                                 out.push(sheetah_model::GlobalSearchHit::from_cell(
                                     table_id,
                                     &table_name,
