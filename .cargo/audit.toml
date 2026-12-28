@@ -9,6 +9,7 @@ ignore = [
     "RUSTSEC-2026-0371", # zbus_names: via atspi -> gpui-fast-linux
     "RUSTSEC-2026-0370", # zvariant: via zbus -> atspi -> gpui-fast-linux
     "RUSTSEC-2026-0372", # zvariant_derive: via zvariant
+    "RUSTSEC-2026-0724", # zbus 5.x: via atspi -> gpui-fast-linux / parallax-gpui-linux (no fixed 5.x release; the 6.x chain is on 6.9.0)
     # zip 8.6.0: via pg-embed (dev-dependency, feature-gated real-Postgres
     # integration test only; never shipped, not even compiled in CI).
     # pg-embed 1.0.0 pins zip ^8 with no fixed release; these advisories are
