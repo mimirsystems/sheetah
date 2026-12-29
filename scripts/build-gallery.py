@@ -338,20 +338,19 @@ ENTRIES = [
     },
     {
         "file": "docs/screenshots/notes-quick-switch.png",
-        "title": "Notes quick switcher",
+        "title": "Global search",
         "surface": "desktop",
         "capability": "Note search & switching",
         "golden": True,
-        "state": "Notes quick switch",
+        "state": "Global search",
         "caption": (
-            "Ctrl+P (or the Quick switch button) fuzzy-matches note "
-            "titles, ids, frontmatter aliases, and tags over the note: "
-            "falls finds Spring Trip through its Falls alias, with a "
-            "body snippet as the second line. Up/Down moves, Enter "
-            "opens, Esc closes."
+            "Ctrl+P/Ctrl+F opens unified search across notes and the "
+            "active table: note title/alias/tag/body matches are merged "
+            "with table-cell hits, each row shows a source badge, and "
+            "Enter opens the note or jumps to the matching cell."
         ),
-        "trigger": "Press Ctrl+P in a note, or click Quick switch.",
-        "detail": "screenshots.md#notes-quick-switcher-and-full-text-search",
+        "trigger": "Press Ctrl+P or Ctrl+F in a note, or use the search buttons.",
+        "detail": "screenshots.md#global-search-notes--table-cells",
     },
     {
         "file": "docs/screenshots/notes-search.png",
