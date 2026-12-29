@@ -30,7 +30,7 @@ Capability rows link to the shot that shows it on each surface.
 | Command palette | [Command palette](#command-palette)<br>[Keyboard shortcuts](#keyboard-shortcuts) | [Command palette in the terminal](#command-palette-in-the-terminal) | [Command palette on Android](#command-palette-on-android) |
 | Validation & editing safety |  | [Invalid drafts stay editable](#invalid-drafts-stay-editable) |  |
 | Notes & PKM | [Notes: rendered Markdown and PKM links](#notes-rendered-markdown-and-pkm-links)<br>[Notes: trash (restore or purge)](#notes-trash-restore-or-purge)<br>[Notes editor: live preview with cursor](#notes-editor-live-preview-with-cursor) |  | [Note editor on Android](#note-editor-on-android)<br>[Rendered guide note on Android](#rendered-guide-note-on-android)<br>[Tappable links and backlinks on Android](#tappable-links-and-backlinks-on-android) |
-| Note search & switching | [Notes quick switcher](#notes-quick-switcher)<br>[Full-text note search](#full-text-note-search) |  |  |
+| Note search & switching | [Global search](#global-search)<br>[Full-text note search](#full-text-note-search) |  |  |
 | Settings & storage | [Settings tab](#settings-tab)<br>[Keyboard shortcuts panel](#keyboard-shortcuts-panel)<br>[Rip and Tear theme](#rip-and-tear-theme)<br>[Burgundy theme](#burgundy-theme)<br>[Theme picker dropdown](#theme-picker-dropdown) | [Files and databases in the terminal](#files-and-databases-in-the-terminal) | [Theme picker on Android](#theme-picker-on-android)<br>[Settings on Android](#settings-on-android) |
 
 ## Contents
@@ -186,15 +186,15 @@ There is one notes surface: the body stays pretty-rendered except the cursor/sel
 
 *Get there:* Click any line of an open note, then type or extend the selection with Shift. [Full caption and regeneration](screenshots.md#notes-editor)
 
-### Notes quick switcher
+### Global search
 
-![Notes quick switcher](screenshots/notes-quick-switch.png)
+![Global search](screenshots/notes-quick-switch.png)
 
-**Desktop (verified)** · CI golden · `Notes quick switch` · capability: Note search & switching
+**Desktop (verified)** · CI golden · `Global search` · capability: Note search & switching
 
-Ctrl+P (or the Quick switch button) fuzzy-matches note titles, ids, frontmatter aliases, and tags over the note: falls finds Spring Trip through its Falls alias, with a body snippet as the second line. Up/Down moves, Enter opens, Esc closes.
+Ctrl+P/Ctrl+F opens unified search across notes and the active table: note title/alias/tag/body matches are merged with table-cell hits, each row shows a source badge, and Enter opens the note or jumps to the matching cell.
 
-*Get there:* Press Ctrl+P in a note, or click Quick switch. [Full caption and regeneration](screenshots.md#notes-quick-switcher-and-full-text-search)
+*Get there:* Press Ctrl+P or Ctrl+F in a note, or use the search buttons. [Full caption and regeneration](screenshots.md#global-search-notes--table-cells)
 
 ### Full-text note search
 

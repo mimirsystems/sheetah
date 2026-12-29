@@ -101,19 +101,18 @@ the capture is deterministic (the golden tests rely on it):
 scripts/capture-screenshot.sh notes-editing.png --state notes-editing
 ```
 
-## Notes quick switcher and full-text search
+## Global search (notes + table cells)
 
 ![GPUI quick switcher matching a note alias](screenshots/notes-quick-switch.png)
 
-Ctrl+P (or the `Quick switch` button) opens the quick switcher. It fuzzy-matches note titles,
-ids, and frontmatter aliases — here `falls` finds *Spring Trip* through its `Falls` alias —
-with the note's aliases or tags as the second line. Up/Down moves the highlight, Enter opens the
-note, and Esc closes the overlay.
+Ctrl+P/Ctrl+F (or the search buttons) opens the unified search surface. It merges note title,
+alias, tag, and body matches with active-table cell matches, shows a source badge (`Note`/`Table`),
+and opens the selected note or jumps to the matching table cell.
 
 ![GPUI full-text search with body snippets](screenshots/notes-search.png)
 
-Ctrl+F (or the `Find` button) searches note bodies and shows one row per matching note with the
-matching line number and a snippet. Results are ranked by title; Enter or a click opens the note.
+The same search surface is used for quick-switch and find flows: type to filter, Enter opens the
+selected result, and Esc closes the overlay.
 
 ```bash
 scripts/capture-screenshot.sh notes-quick-switch.png --state notes-quick-switch
