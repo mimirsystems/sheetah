@@ -25,10 +25,7 @@ use sheetah_model::{
     },
     frontend::{FileKind, NodeId, NodeKind, ThemePalette, TreeView, WorkspaceTree},
     frontend::{NotesInputMode, NotesState},
-    frontend::{
-        frontmatter_panel_value, search_empty_message, search_hit_detail, search_placeholder,
-        task_indent,
-    },
+    frontend::{frontmatter_panel_value, search_placeholder, task_indent},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -818,6 +815,8 @@ fn draw_styled_popup(
 pub fn draw_notes(
     frame: &mut Frame,
     state: &NotesState,
+    global_search_results: &[sheetah_model::GlobalSearchHit],
+    global_search_selected: usize,
     scroll: u16,
     palette: Palette,
     _locale: &str,
@@ -851,7 +850,12 @@ pub fn draw_notes(
         scroll
     };
     let lines = if state.search_mode.is_some() {
-        note_search_lines(state, palette)
+        note_search_lines(
+            state,
+            global_search_results,
+            global_search_selected,
+            palette,
+        )
     } else {
         note_live_lines(state, palette)
     };
@@ -1202,7 +1206,12 @@ fn push_styled(spans: &mut Vec<(String, Style)>, text: String, style: Style) {
 }
 
 /// The unified search panel: query, ranked hits, and footer hints.
-pub fn note_search_lines(state: &NotesState, palette: Palette) -> Vec<Line<'static>> {
+pub fn note_search_lines(
+    state: &NotesState,
+    global_search_results: &[sheetah_model::GlobalSearchHit],
+    global_search_selected: usize,
+    palette: Palette,
+) -> Vec<Line<'static>> {
     let placeholder = search_placeholder(state);
     let query = if state.search_query.is_empty() {
         placeholder.to_owned()
@@ -1221,15 +1230,28 @@ pub fn note_search_lines(state: &NotesState, palette: Palette) -> Vec<Line<'stat
         ]),
         Line::default(),
     ];
-    if state.search_results.is_empty() {
+    if global_search_results.is_empty() {
+        let msg = if state.search_query.trim().is_empty() {
+            "Type to search notes and table cells".to_string()
+        } else {
+            "No matching notes or cells".to_string()
+        };
         lines.push(Line::from(Span::styled(
-            search_empty_message(state),
+            msg,
             Style::default().fg(palette.muted_foreground),
         )));
     } else {
-        for (index, hit) in state.search_results.iter().enumerate() {
-            let selected = index == state.search_selected;
-            let detail = search_hit_detail(hit);
+        for (index, hit) in global_search_results.iter().enumerate() {
+            let selected = index == global_search_selected;
+            let badge = match hit.source {
+                sheetah_model::GlobalHitSource::Note => "[Note]",
+                sheetah_model::GlobalHitSource::Table => "[Table]",
+            };
+            let detail = if hit.detail.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", hit.detail)
+            };
             lines.push(Line::from(vec![
                 Span::styled(
                     if selected { "> " } else { "  " },
@@ -1242,7 +1264,7 @@ pub fn note_search_lines(state: &NotesState, palette: Palette) -> Vec<Line<'stat
                     },
                 ),
                 Span::styled(
-                    hit.title.clone(),
+                    format!("{badge} {}", hit.title),
                     if selected {
                         Style::default()
                             .fg(palette.background)
@@ -1251,10 +1273,7 @@ pub fn note_search_lines(state: &NotesState, palette: Palette) -> Vec<Line<'stat
                         Style::default()
                     },
                 ),
-                Span::styled(
-                    format!("  {detail}"),
-                    Style::default().fg(palette.muted_foreground),
-                ),
+                Span::styled(detail, Style::default().fg(palette.muted_foreground)),
             ]));
         }
     }
@@ -1477,7 +1496,6 @@ mod tests {
         frontend::Cursor,
         frontend::NoteTransclusion,
         frontend::Predicate,
-        frontend::SearchHit,
         frontend::TableId,
         frontend::TableSummary,
         frontend::{ColumnEditor, ColumnFilter, ColumnFilterDraft},
@@ -2165,7 +2183,7 @@ mod tests {
         let state = notes_state("# Heading\n\n- bullet\n");
         let mut terminal = Terminal::new(TestBackend::new(90, 20)).expect("test terminal");
         terminal
-            .draw(|frame| draw_notes(frame, &state, 0, Palette::default(), "en"))
+            .draw(|frame| draw_notes(frame, &state, &[], 0, 0, Palette::default(), "en"))
             .expect("draw");
         let screen: String = terminal
             .backend()
@@ -2225,7 +2243,7 @@ mod tests {
 
         let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test terminal");
         terminal
-            .draw(|frame| draw_notes(frame, &state, 0, Palette::default(), "en"))
+            .draw(|frame| draw_notes(frame, &state, &[], 0, 0, Palette::default(), "en"))
             .expect("draw");
         let screen: String = terminal
             .backend()
@@ -2244,14 +2262,18 @@ mod tests {
         let mut state = notes_state("");
         state.search_mode = Some(NotesSearchMode::Search);
         state.search_query = "tent".to_owned();
-        state.search_results = vec![SearchHit {
-            id: note_id("Trip"),
+        let results = vec![sheetah_model::GlobalSearchHit {
+            source: sheetah_model::GlobalHitSource::Note,
             title: "Trip".to_owned(),
+            detail: "L4 tent and stove".to_owned(),
+            note_id: Some(note_id("Trip")),
+            table_id: None,
+            row: None,
+            column: None,
             line: 4,
-            detail: "tent and stove".to_owned(),
         }];
 
-        let lines = note_search_lines(&state, Palette::default());
+        let lines = note_search_lines(&state, &results, 0, Palette::default());
         let text: Vec<String> = lines
             .iter()
             .map(|line| {
@@ -2263,10 +2285,8 @@ mod tests {
             .collect();
 
         assert!(text.iter().any(|line| line.contains("Search: tent")));
-        assert!(
-            text.iter()
-                .any(|line| line.contains("Trip") && line.contains("L4"))
-        );
+        assert!(text.iter().any(|line| line.contains("[Note] Trip")));
+        assert!(text.iter().any(|line| line.contains("L4 tent and stove")));
         assert!(text.iter().any(|line| line.contains("Enter open")));
     }
 
@@ -2339,7 +2359,7 @@ mod tests {
         let state = notes_state("# Hello\n\nBody text.");
         let mut terminal = Terminal::new(TestBackend::new(80, 14)).expect("test terminal");
         terminal
-            .draw(|frame| draw_notes(frame, &state, 0, Palette::default(), "en"))
+            .draw(|frame| draw_notes(frame, &state, &[], 0, 0, Palette::default(), "en"))
             .expect("draw");
         let buffer = terminal.backend().buffer();
         let mut lines = Vec::new();

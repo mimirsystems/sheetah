@@ -84,6 +84,63 @@ struct App {
     last_recorded_note: Option<String>,
     /// When replace bar is open: false edits query, true edits replacement.
     replace_editing_replacement: bool,
+    /// Global search results (notes + table cells).
+    global_search_results: Vec<sheetah_model::GlobalSearchHit>,
+    global_search_selected: usize,
+}
+
+fn search_cache_path(app: &App) -> Option<std::path::PathBuf> {
+    app.workspace_dir
+        .as_ref()
+        .map(|d| d.join(".sheetah-search-index-cache.json"))
+}
+
+async fn refresh_global_search(app: &mut App) {
+    let query = app.workspace.notes().with_state(|s| s.search_query.clone());
+    let notes = app.workspace.notes().clone();
+    let cache = search_cache_path(app);
+    let _ = notes
+        .warm_search_index_with_disk_cache(&|_, _| {}, cache)
+        .await;
+    match app.workspace.global_search(&query).await {
+        Ok(results) => {
+            app.global_search_results = results;
+            app.global_search_selected = 0;
+        }
+        Err(_) => {
+            app.global_search_results.clear();
+            app.global_search_selected = 0;
+        }
+    }
+}
+
+async fn open_selected_global_search_result(app: &mut App) -> Result<(), Box<dyn Error>> {
+    let Some(hit) = app
+        .global_search_results
+        .get(app.global_search_selected)
+        .cloned()
+    else {
+        return Ok(());
+    };
+    app.workspace.notes().cancel_search();
+    match hit.source {
+        sheetah_model::GlobalHitSource::Note => {
+            if let Some(id) = hit.note_id {
+                app.workspace.notes().select_note(id).await?;
+                app.view = View::Notes;
+            }
+        }
+        sheetah_model::GlobalHitSource::Table => {
+            if let (Some(table_id), Some(column), Some(row)) = (hit.table_id, hit.column, hit.row) {
+                app.workspace.spreadsheet().select_table(table_id).await?;
+                app.workspace.spreadsheet().select_cell(column, row);
+                app.view = View::Tables;
+            }
+        }
+    }
+    app.global_search_results.clear();
+    app.global_search_selected = 0;
+    Ok(())
 }
 
 /// Events driving the interactive loop: terminal input and debounced
@@ -226,6 +283,8 @@ async fn run_tui(
         locale,
         last_recorded_note,
         replace_editing_replacement: false,
+        global_search_results: Vec::new(),
+        global_search_selected: 0,
     };
 
     let (event_tx, event_rx) = std::sync::mpsc::channel::<AppEvent>();
@@ -397,6 +456,8 @@ async fn run_loop(
             View::Notes => ui::draw_notes(
                 frame,
                 &app.workspace.notes().state(),
+                &app.global_search_results,
+                app.global_search_selected,
                 app.notes_scroll,
                 app.palette,
                 &app.locale,
@@ -1301,27 +1362,37 @@ async fn handle_notes_key(
             ModelNotesCommand::CancelTagFilter => app.workspace.notes().cancel_tag_filter(),
             ModelNotesCommand::BeginQuickSwitch | ModelNotesCommand::BeginFullTextSearch => {
                 app.workspace.notes().begin_quick_switch();
+                refresh_global_search(app).await;
             }
             ModelNotesCommand::SetSearchQuery(text) => {
-                app.workspace.notes().set_search_query(&text)
+                app.workspace.notes().set_search_query(&text);
+                refresh_global_search(app).await;
             }
             ModelNotesCommand::PushSearchChar(ch) => {
                 app.workspace.notes().push_search_char(ch);
-                app.workspace.notes().run_search().await?;
+                refresh_global_search(app).await;
             }
             ModelNotesCommand::PopSearchChar => {
                 app.workspace.notes().pop_search_char();
-                app.workspace.notes().run_search().await?;
+                refresh_global_search(app).await;
             }
             ModelNotesCommand::MoveSearchSelection(delta) => {
-                app.workspace.notes().move_search_selection(delta);
+                let len = app.global_search_results.len() as i32;
+                if len > 0 {
+                    let cur = app.global_search_selected as i32;
+                    app.global_search_selected = (cur + delta).rem_euclid(len) as usize;
+                }
             }
             ModelNotesCommand::OpenSearchResult => {
-                app.workspace.notes().open_selected_search_result().await?;
+                open_selected_global_search_result(app).await?;
             }
-            ModelNotesCommand::CancelSearch => app.workspace.notes().cancel_search(),
+            ModelNotesCommand::CancelSearch => {
+                app.workspace.notes().cancel_search();
+                app.global_search_results.clear();
+                app.global_search_selected = 0;
+            }
             ModelNotesCommand::RunSearch => {
-                app.workspace.notes().run_search().await?;
+                refresh_global_search(app).await;
             }
             ModelNotesCommand::BeginPropertyEdit(key) => {
                 app.workspace.notes().begin_property_edit(key);
@@ -2326,6 +2397,8 @@ mod tests {
                 locale: "en".to_owned(),
                 last_recorded_note: None,
                 replace_editing_replacement: false,
+                global_search_results: Vec::new(),
+                global_search_selected: 0,
             },
             db,
         ))
@@ -2438,6 +2511,8 @@ mod tests {
             locale: "en".to_owned(),
             last_recorded_note: None,
             replace_editing_replacement: false,
+            global_search_results: Vec::new(),
+            global_search_selected: 0,
         };
         let alpha_uid = app
             .workspace
@@ -2783,7 +2858,7 @@ mod tests {
         );
         handle_app_key(&mut app, key(KeyCode::Char('a'))).await?;
         assert_eq!(app.workspace.notes().state().search_query, "a");
-        assert!(!app.workspace.notes().state().search_results.is_empty());
+        assert!(!app.global_search_results.is_empty());
         handle_app_key(&mut app, key(KeyCode::Esc)).await?;
         assert_eq!(app.workspace.notes().state().search_mode, None);
 
