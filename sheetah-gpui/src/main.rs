@@ -20,10 +20,9 @@ use sheetah_model::frontend::{
     byte_offset, close_tab, column_editor_heading, column_type_dropdown_label,
     command_step_signature, csv_file_name_for_table, filter_draft_line, frontmatter_panel_value,
     is_markdown_path, note_link_label, notes_status_line, open_or_activate_tab,
-    ordered_entry_indexes, record_recent, render_markdown_cached, search_empty_message,
-    search_hit_detail, search_placeholder, selected_cell_address, selection_range,
-    spreadsheet_status_line, strip_task_marker, task_indent, toggle_pin, ColorMode,
-    ColumnAlignment, ColumnKind, Command, CommandPalette, CommandStep, FilePickerMode,
+    ordered_entry_indexes, record_recent, render_markdown_cached, selected_cell_address,
+    selection_range, spreadsheet_status_line, strip_task_marker, task_indent, toggle_pin,
+    ColorMode, ColumnAlignment, ColumnKind, Command, CommandPalette, CommandStep, FilePickerMode,
     FrontmatterKey, InlineStyle, InputMode, Key, KeyModifiers, LinkKind, MarkdownLine,
     MarkdownLineKind, MarkdownSpan, MarkdownTableRow, NodeId, NodeKind, NoteId, NoteTransclusion,
     NotesState, PathPrompt, ReplaceMode, ReplaceScope, Settings, SpreadsheetSession,
@@ -77,6 +76,8 @@ struct SheetahApp {
     recent_commands: Vec<String>,
     table_trash: Vec<sheetah_model::frontend::TrashedTable>,
     table_trash_selected: usize,
+    global_search_results: Vec<sheetah_model::GlobalSearchHit>,
+    global_search_selected: usize,
     /// Uid of the selected note as last recorded in the global settings
     /// (`notes.last_opened`); render-time diffs record changes when they differ.
     last_recorded_note: Option<String>,
@@ -199,6 +200,8 @@ impl SheetahApp {
             recent_commands,
             table_trash: Vec::new(),
             table_trash_selected: 0,
+            global_search_results: Vec::new(),
+            global_search_selected: 0,
             last_recorded_note,
             grid_scroll_handle: UniformListScrollHandle::default(),
             keybinding_search: String::new(),
@@ -927,17 +930,186 @@ impl SheetahApp {
     }
 
     fn run_note_search(&mut self, cx: &mut Context<Self>) {
+        self.refresh_global_search(cx);
+    }
+
+    fn refresh_global_search(&mut self, cx: &mut Context<Self>) {
+        let query = self
+            .workspace
+            .notes()
+            .with_state(|s| s.search_query.clone());
         let notes = self.workspace.notes().clone();
+        let spreadsheet_state = self.workspace.spreadsheet().state();
+        let table_name = spreadsheet_state
+            .table_id
+            .and_then(|id| spreadsheet_state.tables.iter().find(|t| t.id == id))
+            .map(|t| t.name.clone())
+            .unwrap_or_else(|| "Table".to_string());
+        let table_id = spreadsheet_state.table_id;
+        let cells = spreadsheet_state.cells.clone();
+        let query_for_notes = query.clone();
         self.spawn_notes_work(cx, async move {
-            let _ = notes.run_search().await;
+            let note_hits = notes
+                .global_search_hits(&query_for_notes)
+                .await
+                .unwrap_or_default();
+            // no-op async side; result applied via sync closure below by re-running in UI
+            let _ = note_hits;
         });
+        // Synchronous compute using current snapshots + async note hits via worker would be better,
+        // but keep it simple: compute table hits now and refresh note hits async.
+        let mut hits: Vec<sheetah_model::GlobalSearchHit> = Vec::new();
+        if let Some(table_id) = table_id {
+            let needle = query.to_lowercase();
+            let needle_trim = needle.trim();
+            if !needle_trim.is_empty() {
+                for (row, row_cells) in cells.iter().enumerate() {
+                    for (column, value) in row_cells.iter().enumerate() {
+                        if value.to_lowercase().contains(needle_trim) {
+                            hits.push(sheetah_model::GlobalSearchHit::from_cell(
+                                table_id,
+                                &table_name,
+                                column as u32,
+                                row as u32,
+                                value,
+                            ));
+                            if hits.len() >= 200 {
+                                break;
+                            }
+                        }
+                    }
+                    if hits.len() >= 200 {
+                        break;
+                    }
+                }
+            }
+        }
+        // Merge note hits async.
+        let notes = self.workspace.notes().clone();
+        let query = self
+            .workspace
+            .notes()
+            .with_state(|s| s.search_query.clone());
+        let existing = hits;
+        self.spawn_notes_work(cx, async move {
+            let _ = notes.global_search_hits(&query).await;
+        });
+        // Simpler: do full async refresh.
+        let notes = self.workspace.notes().clone();
+        let spreadsheet = self.workspace.spreadsheet().clone();
+        let query = self
+            .workspace
+            .notes()
+            .with_state(|s| s.search_query.clone());
+        let _ = existing;
+        let task = self.tokio.spawn(async move {
+            let note_hits = notes.global_search_hits(&query).await.unwrap_or_default();
+            let state = spreadsheet.state();
+            let table_name = state
+                .table_id
+                .and_then(|id| state.tables.iter().find(|t| t.id == id))
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| "Table".to_string());
+            let mut out: Vec<sheetah_model::GlobalSearchHit> = note_hits
+                .into_iter()
+                .map(sheetah_model::GlobalSearchHit::from_note)
+                .collect();
+            if let Some(table_id) = state.table_id {
+                let needle = query.to_lowercase();
+                let needle = needle.trim();
+                if !needle.is_empty() {
+                    for (row, row_cells) in state.cells.iter().enumerate() {
+                        for (column, value) in row_cells.iter().enumerate() {
+                            if value.to_lowercase().contains(needle) {
+                                out.push(sheetah_model::GlobalSearchHit::from_cell(
+                                    table_id,
+                                    &table_name,
+                                    column as u32,
+                                    row as u32,
+                                    value,
+                                ));
+                                if out.len() >= 200 {
+                                    break;
+                                }
+                            }
+                        }
+                        if out.len() >= 200 {
+                            break;
+                        }
+                    }
+                }
+            }
+            out
+        });
+        cx.spawn(
+            async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
+                if let Ok(results) = task.await {
+                    cx.update(|cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, |this, cx| {
+                                this.global_search_results = results;
+                                this.global_search_selected = 0;
+                                cx.notify();
+                            });
+                        }
+                    });
+                }
+            },
+        )
+        .detach();
     }
 
     fn open_note_search_result(&mut self, cx: &mut Context<Self>) {
-        let notes = self.workspace.notes().clone();
-        self.spawn_notes_work(cx, async move {
-            let _ = notes.open_selected_search_result().await;
-        });
+        if let Some(hit) = self
+            .global_search_results
+            .get(self.global_search_selected)
+            .cloned()
+        {
+            self.open_global_search_hit(hit, cx);
+        }
+    }
+
+    fn open_global_search_hit(
+        &mut self,
+        hit: sheetah_model::GlobalSearchHit,
+        cx: &mut Context<Self>,
+    ) {
+        match hit.source {
+            sheetah_model::GlobalHitSource::Note => {
+                if let Some(id) = hit.note_id {
+                    self.workspace.notes().cancel_search();
+                    self.global_search_results.clear();
+                    self.select_note(id, cx);
+                }
+            }
+            sheetah_model::GlobalHitSource::Table => {
+                if let (Some(table_id), Some(column), Some(row)) =
+                    (hit.table_id, hit.column, hit.row)
+                {
+                    let session = self.workspace.spreadsheet().clone();
+                    let (tokio, session_handle) = (self.tokio.clone(), session.clone());
+                    let task = tokio.spawn(async move {
+                        let _ = session_handle.select_table(table_id).await;
+                        session_handle.select_cell(column, row);
+                    });
+                    cx.spawn(
+                        async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
+                            let _ = task.await;
+                            cx.update(|cx| {
+                                if let Some(this) = this.upgrade() {
+                                    this.update(cx, |this, cx| {
+                                        this.view = AppView::Tables;
+                                        this.global_search_results.clear();
+                                        cx.notify();
+                                    });
+                                }
+                            });
+                        },
+                    )
+                    .detach();
+                }
+            }
+        }
     }
 
     fn select_table(&mut self, id: TableId, cx: &mut Context<Self>) {
@@ -4670,10 +4842,13 @@ impl SheetahApp {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let placeholder = search_placeholder(state);
         let mut rows = Vec::new();
-        if state.search_results.is_empty() {
-            let message = search_empty_message(state);
+        if self.global_search_results.is_empty() {
+            let message = if state.search_query.trim().is_empty() {
+                "Type to search notes and table cells"
+            } else {
+                "No matching notes or cells"
+            };
             rows.push(
                 div()
                     .text_sm()
@@ -4682,12 +4857,16 @@ impl SheetahApp {
                     .into_any_element(),
             );
         } else {
-            for (index, hit) in state.search_results.iter().enumerate() {
-                let id = hit.id.clone();
-                let selected = index == state.search_selected;
-                let detail = search_hit_detail(hit);
+            for (index, hit) in self.global_search_results.iter().enumerate() {
+                let hit = hit.clone();
+                let selected = index == self.global_search_selected;
+                let badge = match hit.source {
+                    sheetah_model::GlobalHitSource::Note => "Note",
+                    sheetah_model::GlobalHitSource::Table => "Table",
+                };
+                let hit_for_click = hit.clone();
                 let mut row = div()
-                    .id(format!("note-search-result-{}", hit.id))
+                    .id(format!("global-search-result-{index}"))
                     .flex()
                     .flex_col()
                     .px_2()
@@ -4695,11 +4874,17 @@ impl SheetahApp {
                     .rounded_sm()
                     .cursor_pointer()
                     .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                        this.workspace.notes().cancel_search();
-                        this.select_note(id.clone(), cx);
+                        this.open_global_search_hit(hit_for_click.clone(), cx);
                     }))
-                    .child(div().child(hit.title.clone()));
-                if !detail.is_empty() {
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_xs().child(badge))
+                            .child(div().child(hit.title.clone())),
+                    );
+                if !hit.detail.is_empty() {
                     row = row.child(
                         div()
                             .text_sm()
@@ -4708,7 +4893,7 @@ impl SheetahApp {
                             } else {
                                 theme.muted_foreground
                             })
-                            .child(detail),
+                            .child(hit.detail.clone()),
                     );
                 }
                 row = if selected {
@@ -4732,6 +4917,13 @@ impl SheetahApp {
             .max_h(px(320.))
             .child(
                 div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .px_2()
+                    .child("Search"),
+            )
+            .child(
+                div()
                     .id("note-search-scroll")
                     .flex_1()
                     .min_h_0()
@@ -4744,34 +4936,20 @@ impl SheetahApp {
             .child(
                 div()
                     .id("note-search-query")
-                    .flex()
-                    .items_center()
-                    .gap_1()
                     .px_2()
                     .py_1()
                     .rounded_sm()
                     .border_1()
                     .border_color(theme.border)
-                    .child(icon(IconName::Search, theme.muted_foreground, 12.0))
-                    .child(if state.search_query.is_empty() {
-                        placeholder.to_string()
-                    } else {
-                        state.search_query.clone()
-                    }),
+                    .child(format!("> {}", state.search_query)),
             )
             .child(
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child("Enter open · ↑↓ move · Esc close"),
+                    .child("Type to search · Enter open · Esc close"),
             )
     }
-
-    /// The one notes surface (live preview): pretty-rendered body lines
-    /// everywhere except the cursor/selection lines, which render as raw
-    /// source with the block cursor. Clicking a pretty line places the
-    /// cursor there (the line flips to source); clicking a pretty link
-    /// follows it. There is no separate display/edit mode.
     fn live_note_pane(
         &self,
         state: &NotesState,
