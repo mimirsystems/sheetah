@@ -87,6 +87,7 @@ struct App {
     /// Global search results (notes + table cells).
     global_search_results: Vec<sheetah_model::GlobalSearchHit>,
     global_search_selected: usize,
+    global_search_scope: sheetah_model::GlobalSearchScope,
 }
 
 fn search_cache_path(app: &App) -> Option<std::path::PathBuf> {
@@ -102,7 +103,11 @@ async fn refresh_global_search(app: &mut App) {
     let _ = notes
         .warm_search_index_with_disk_cache(&|_, _| {}, cache)
         .await;
-    match app.workspace.global_search(&query).await {
+    match app
+        .workspace
+        .global_search(&query, app.global_search_scope)
+        .await
+    {
         Ok(results) => {
             app.global_search_results = results;
             app.global_search_selected = 0;
@@ -285,6 +290,7 @@ async fn run_tui(
         replace_editing_replacement: false,
         global_search_results: Vec::new(),
         global_search_selected: 0,
+        global_search_scope: sheetah_model::GlobalSearchScope::Current,
     };
 
     let (event_tx, event_rx) = std::sync::mpsc::channel::<AppEvent>();
@@ -297,6 +303,8 @@ async fn run_tui(
         }
     });
     app.vault_watch = Some(spawn_vault_watcher(vault_path, event_tx));
+    app.workspace
+        .spawn_global_search_index_warm(search_cache_path(&app));
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -486,6 +494,15 @@ async fn handle_app_key(
     key: KeyEvent,
     settings: &Settings,
 ) -> Result<bool, Box<dyn Error>> {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && key.modifiers.contains(KeyModifiers::SHIFT)
+        && matches!(key.code, KeyCode::Char('F') | KeyCode::Char('f'))
+    {
+        app.global_search_scope = sheetah_model::GlobalSearchScope::All;
+        app.workspace.notes().begin_quick_switch();
+        refresh_global_search(app).await;
+        return Ok(false);
+    }
     if key.code == KeyCode::Tab {
         match app.view {
             View::Tables if app.workspace.spreadsheet().input_mode() == InputMode::Grid => {
@@ -1361,6 +1378,7 @@ async fn handle_notes_key(
             ModelNotesCommand::ApplyTagFilter => app.workspace.notes().apply_tag_filter().await?,
             ModelNotesCommand::CancelTagFilter => app.workspace.notes().cancel_tag_filter(),
             ModelNotesCommand::BeginQuickSwitch | ModelNotesCommand::BeginFullTextSearch => {
+                app.global_search_scope = sheetah_model::GlobalSearchScope::Current;
                 app.workspace.notes().begin_quick_switch();
                 refresh_global_search(app).await;
             }
@@ -2399,6 +2417,7 @@ mod tests {
                 replace_editing_replacement: false,
                 global_search_results: Vec::new(),
                 global_search_selected: 0,
+                global_search_scope: sheetah_model::GlobalSearchScope::Current,
             },
             db,
         ))
@@ -2513,6 +2532,7 @@ mod tests {
             replace_editing_replacement: false,
             global_search_results: Vec::new(),
             global_search_selected: 0,
+            global_search_scope: sheetah_model::GlobalSearchScope::Current,
         };
         let alpha_uid = app
             .workspace
