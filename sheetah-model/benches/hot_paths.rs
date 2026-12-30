@@ -954,6 +954,46 @@ fn bench_startup_paths(c: &mut Criterion) {
             });
         });
     });
+
+    // Global table-cell index: cold (rebuild) vs hot (disk cache).
+    let global_cache = dir.join("global-index-cache.json");
+    let mut global_index = sheetah_model::GlobalSearchIndex::new();
+    for t in 0..20u32 {
+        let cells = (0..200u32)
+            .map(|r| (0, r, format!("row {r} table {t} value")))
+            .collect();
+        global_index.replace_table_cells(
+            sheetah_model::frontend::TableId::new(t as u128),
+            &format!("Table{t}"),
+            cells,
+        );
+    }
+    let _ = std::fs::remove_file(&global_cache);
+    c.bench_function("global search index cold disk cache (all tables)", |b| {
+        b.iter(|| {
+            let _ = std::fs::remove_file(&global_cache);
+            let mut idx = sheetah_model::GlobalSearchIndex::new();
+            for t in 0..20u32 {
+                let cells = (0..200u32)
+                    .map(|r| (0, r, format!("row {r} table {t} value")))
+                    .collect();
+                idx.replace_table_cells(
+                    sheetah_model::frontend::TableId::new(t as u128),
+                    &format!("Table{t}"),
+                    cells,
+                );
+            }
+            idx.save_to_disk(&global_cache);
+            black_box(idx.search_tables("table 19", 100));
+        });
+    });
+    global_index.save_to_disk(&global_cache);
+    c.bench_function("global search index hot disk cache (all tables)", |b| {
+        b.iter(|| {
+            let idx = sheetah_model::GlobalSearchIndex::load_from_disk(&global_cache).unwrap();
+            black_box(idx.search_tables("table 19", 100));
+        });
+    });
 }
 
 criterion_group!(benches, hot_paths, bench_startup_paths);
