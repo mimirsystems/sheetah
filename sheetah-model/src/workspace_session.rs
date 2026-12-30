@@ -26,6 +26,7 @@ pub struct WorkspaceSession<N: NoteStore> {
     tree_store: Option<TreePersistence>,
     /// A tree node the frontend should select next (e.g. a random file pick).
     pending_tree_selection: Option<NodeId>,
+    global_search_index: std::sync::Arc<std::sync::Mutex<crate::global_search::GlobalSearchIndex>>,
 }
 
 impl<N: NoteStore> WorkspaceSession<N> {
@@ -37,6 +38,9 @@ impl<N: NoteStore> WorkspaceSession<N> {
             pending_tree_deltas: Vec::new(),
             tree_store: None,
             pending_tree_selection: None,
+            global_search_index: std::sync::Arc::new(std::sync::Mutex::new(
+                crate::global_search::GlobalSearchIndex::new(),
+            )),
         }
     }
 
@@ -120,10 +124,56 @@ impl<N: NoteStore> WorkspaceSession<N> {
         }
     }
 
-    /// Unified global search across notes and the active table's visible cells.
+    pub fn load_global_search_cache(&self, path: &std::path::Path) {
+        if let Some(index) = crate::global_search::GlobalSearchIndex::load_from_disk(path) {
+            *self
+                .global_search_index
+                .lock()
+                .expect("global search index lock") = index;
+        }
+    }
+
+    pub fn save_global_search_cache(&self, path: &std::path::Path) {
+        let index = self
+            .global_search_index
+            .lock()
+            .expect("global search index lock")
+            .clone();
+        index.save_to_disk(path);
+    }
+
+    /// Build/refresh global table-cell search index in background.
+    pub fn spawn_global_search_index_warm(&self, cache_path: Option<std::path::PathBuf>) {
+        let spreadsheet = self.spreadsheet.clone();
+        let index = self.global_search_index.clone();
+        tokio::spawn(async move {
+            if let Some(path) = cache_path.as_ref() {
+                if let Some(cached) = crate::global_search::GlobalSearchIndex::load_from_disk(path)
+                {
+                    *index.lock().expect("global search index lock") = cached;
+                }
+            }
+            let tables = spreadsheet.state().tables.clone();
+            for table in tables {
+                if let Ok(cells) = spreadsheet.table_cell_texts(table.id).await {
+                    index
+                        .lock()
+                        .expect("global search index lock")
+                        .replace_table_cells(table.id, &table.name, cells);
+                }
+            }
+            if let Some(path) = cache_path.as_ref() {
+                let snapshot = index.lock().expect("global search index lock").clone();
+                snapshot.save_to_disk(path);
+            }
+        });
+    }
+
+    /// Unified global search across notes and table cells.
     pub async fn global_search(
         &self,
         query: &str,
+        scope: crate::note_search::GlobalSearchScope,
     ) -> Result<Vec<crate::note_search::GlobalSearchHit>> {
         let query = query.trim();
         if query.is_empty() {
@@ -138,28 +188,48 @@ impl<N: NoteStore> WorkspaceSession<N> {
             .collect();
 
         let state = self.spreadsheet.state();
-        let table_name = state
-            .table_id
-            .and_then(|id| state.tables.iter().find(|t| t.id == id))
-            .map(|t| t.name.clone())
-            .unwrap_or_else(|| "Table".to_string());
-        let table_id = state.table_id;
-        if let Some(table_id) = table_id {
-            let needle = query.to_lowercase();
-            for (row, row_cells) in state.cells.iter().enumerate() {
-                for (column, value) in row_cells.iter().enumerate() {
-                    if value.to_lowercase().contains(&needle) {
-                        hits.push(crate::note_search::GlobalSearchHit::from_cell(
-                            table_id,
-                            &table_name,
-                            column as u32,
-                            row as u32,
-                            value,
-                        ));
-                        if hits.len() >= 200 {
-                            return Ok(hits);
+        let needle = query.to_lowercase();
+        match scope {
+            crate::note_search::GlobalSearchScope::Current => {
+                let table_name = state
+                    .table_id
+                    .and_then(|id| state.tables.iter().find(|t| t.id == id))
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| "Table".to_string());
+                if let Some(table_id) = state.table_id {
+                    for (row, row_cells) in state.cells.iter().enumerate() {
+                        for (column, value) in row_cells.iter().enumerate() {
+                            if value.to_lowercase().contains(&needle) {
+                                hits.push(crate::note_search::GlobalSearchHit::from_cell(
+                                    table_id,
+                                    &table_name,
+                                    column as u32,
+                                    row as u32,
+                                    value,
+                                ));
+                                if hits.len() >= 200 {
+                                    return Ok(hits);
+                                }
+                            }
                         }
                     }
+                }
+            }
+            crate::note_search::GlobalSearchScope::All => {
+                // Refresh all tables into the index, then query.
+                {
+                    let mut index = self
+                        .global_search_index
+                        .lock()
+                        .expect("global search index lock");
+                    for table in &state.tables {
+                        if let Ok(cells) = self.spreadsheet.table_cell_texts(table.id).await {
+                            index.replace_table_cells(table.id, &table.name, cells);
+                        }
+                    }
+                    let found = index.search_tables(query, 300);
+                    drop(index);
+                    hits.extend(found);
                 }
             }
         }

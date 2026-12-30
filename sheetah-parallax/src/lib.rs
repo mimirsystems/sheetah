@@ -1351,6 +1351,7 @@ struct Demo {
     /// Global search merged results (notes + table cells).
     global_search_results: Vec<sheetah_model::GlobalSearchHit>,
     global_search_selected: usize,
+    global_search_scope: sheetah_model::GlobalSearchScope,
     /// Seed `palette_field` for table tag filter on next render (needs `window`).
     seed_palette_for_tag_filter: bool,
 
@@ -2618,6 +2619,7 @@ impl Demo {
             seed_palette_for_note_search: false,
             global_search_results: Vec::new(),
             global_search_selected: 0,
+            global_search_scope: sheetah_model::GlobalSearchScope::Current,
             seed_palette_for_tag_filter: false,
             seed_rename_field: false,
             seed_filter_field: false,
@@ -3326,54 +3328,23 @@ impl Demo {
             .workspace
             .notes()
             .with_state(|s| s.search_query.clone());
+        let scope = self.global_search_scope;
         let notes = self.workspace.notes().clone();
-        let spreadsheet_state = self.workspace.spreadsheet().state();
-        let table_name = spreadsheet_state
-            .table_id
-            .and_then(|id| spreadsheet_state.tables.iter().find(|t| t.id == id))
-            .map(|t| t.name.clone())
-            .unwrap_or_else(|| "Table".to_string());
-        let table_id = spreadsheet_state.table_id;
-        let cells = spreadsheet_state.cells.clone();
-        let query_for_notes = query.clone();
+        let spreadsheet = self.workspace.spreadsheet().clone();
         self.run_on_worker(
             cx,
             async move {
-                notes
-                    .global_search_hits(&query_for_notes)
+                let mut hits = notes
+                    .global_search_hits(&query)
                     .await
                     .unwrap_or_default()
-            },
-            move |this, cx, note_hits| {
-                let mut hits: Vec<sheetah_model::GlobalSearchHit> = note_hits
                     .into_iter()
                     .map(sheetah_model::GlobalSearchHit::from_note)
-                    .collect();
-                if let Some(table_id) = table_id {
-                    let needle = query.to_lowercase();
-                    let needle = needle.trim();
-                    if !needle.is_empty() {
-                        for (row, row_cells) in cells.iter().enumerate() {
-                            for (column, value) in row_cells.iter().enumerate() {
-                                if value.to_lowercase().contains(needle) {
-                                    hits.push(sheetah_model::GlobalSearchHit::from_cell(
-                                        table_id,
-                                        &table_name,
-                                        column as u32,
-                                        row as u32,
-                                        value,
-                                    ));
-                                    if hits.len() >= 200 {
-                                        break;
-                                    }
-                                }
-                            }
-                            if hits.len() >= 200 {
-                                break;
-                            }
-                        }
-                    }
-                }
+                    .collect::<Vec<_>>();
+                hits.extend(spreadsheet.global_table_cell_hits(&query, scope).await);
+                hits
+            },
+            move |this, cx, hits| {
                 this.global_search_results = hits;
                 this.global_search_selected = 0;
                 cx.notify();

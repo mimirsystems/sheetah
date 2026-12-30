@@ -15,7 +15,8 @@ mod command_context_test;
 mod command_test;
 
 pub use command::{AppCommand, PaletteView, ShortcutRef, shortcut_reference};
-pub use note_search::{GlobalHitSource, GlobalSearchHit, SearchHit};
+pub use global_search::GlobalSearchIndex;
+pub use note_search::{GlobalHitSource, GlobalSearchHit, GlobalSearchScope, SearchHit};
 pub use settings::{
     BindingId, BindingRow, GridBindingId, Keybindings, NotesBindingId, Settings, SettingsAction,
     SettingsCommand, SettingsScope, SettingsUndoHistory,
@@ -41,6 +42,7 @@ mod executor_test;
 mod formula;
 #[cfg(test)]
 mod formula_test;
+mod global_search;
 pub mod i18n;
 #[cfg(test)]
 mod i18n_test;

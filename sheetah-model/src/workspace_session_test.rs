@@ -66,6 +66,59 @@ async fn the_spreadsheet_session_rejects_tree_commands() {
 }
 
 #[tokio::test]
+async fn global_search_merges_note_and_table_cell_hits() {
+    let session = workspace().await;
+    session
+        .notes()
+        .create_note("trip.md", "# Trip\n\nBudget for hotel")
+        .await
+        .expect("create note");
+
+    let hits = session
+        .global_search("hotel", crate::note_search::GlobalSearchScope::Current)
+        .await
+        .expect("search");
+    assert!(
+        hits.iter()
+            .any(|hit| hit.source == crate::note_search::GlobalHitSource::Note)
+    );
+
+    let cell_hits = session
+        .global_search("0", crate::note_search::GlobalSearchScope::Current)
+        .await
+        .expect("search cells");
+    assert!(
+        cell_hits
+            .iter()
+            .any(|hit| hit.source == crate::note_search::GlobalHitSource::Table)
+    );
+
+    let empty = session
+        .global_search("   ", crate::note_search::GlobalSearchScope::Current)
+        .await
+        .expect("empty");
+    assert!(empty.is_empty());
+}
+
+#[tokio::test]
+async fn global_search_all_scope_finds_cells_across_tables() {
+    let session = workspace().await;
+    session
+        .spreadsheet()
+        .dispatch(Command::CreateTable)
+        .await
+        .expect("create table");
+    let hits = session
+        .global_search("0", crate::note_search::GlobalSearchScope::All)
+        .await
+        .expect("search");
+    assert!(
+        hits.iter()
+            .any(|hit| hit.source == crate::note_search::GlobalHitSource::Table)
+    );
+}
+
+#[tokio::test]
 async fn tree_structure_persists_across_a_relaunch() {
     let handle: Arc<RwLock<dyn Backend>> =
         Arc::new(RwLock::new(InMemoryBackend::new(BackendOptions {

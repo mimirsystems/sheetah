@@ -4906,6 +4906,104 @@ impl SpreadsheetSession {
             .take()
     }
 
+    /// Search table cells for global search.
+    pub async fn global_table_cell_hits(
+        &self,
+        query: &str,
+        scope: crate::note_search::GlobalSearchScope,
+    ) -> Vec<crate::note_search::GlobalSearchHit> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let needle = query.to_lowercase();
+        let mut hits = Vec::new();
+        let state = self.state();
+        match scope {
+            crate::note_search::GlobalSearchScope::Current => {
+                let Some(table_id) = state.table_id else {
+                    return hits;
+                };
+                let table_name = state
+                    .tables
+                    .iter()
+                    .find(|t| t.id == table_id)
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| "Table".to_string());
+                for (row, row_cells) in state.cells.iter().enumerate() {
+                    for (column, value) in row_cells.iter().enumerate() {
+                        if value.to_lowercase().contains(&needle) {
+                            hits.push(crate::note_search::GlobalSearchHit::from_cell(
+                                table_id,
+                                &table_name,
+                                column as u32,
+                                row as u32,
+                                value,
+                            ));
+                            if hits.len() >= 200 {
+                                return hits;
+                            }
+                        }
+                    }
+                }
+            }
+            crate::note_search::GlobalSearchScope::All => {
+                for table in &state.tables {
+                    if let Ok(cells) = self.table_cell_texts(table.id).await {
+                        for (column, row, text) in cells {
+                            if text.to_lowercase().contains(&needle) {
+                                hits.push(crate::note_search::GlobalSearchHit::from_cell(
+                                    table.id,
+                                    &table.name,
+                                    column,
+                                    row,
+                                    &text,
+                                ));
+                                if hits.len() >= 300 {
+                                    return hits;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        hits
+    }
+
+    /// Read all non-empty cell texts for a table (for global search indexing).
+    pub async fn table_cell_texts(&self, table_id: TableId) -> Result<Vec<(u32, u32, String)>> {
+        let backend = self.backend_handle().await;
+        let backend = backend.read().await;
+        let table = backend.get(&table_id).await?.clone();
+        let dims = table.dims();
+        let view = View {
+            table: table_id,
+            cursor: Pos::default(),
+            window: Rect {
+                start: Pos::default(),
+                columns: dims.column,
+                rows: dims.row,
+            },
+            text_start: 0,
+            text_length: 0,
+            selected: Vec::new(),
+            shape: Default::default(),
+        };
+        let data = backend.get_data(&view).await?;
+        let mut out = Vec::new();
+        for row in 0..dims.row.raw() {
+            for column in 0..dims.column.raw() {
+                let value = data.get(Index::new(column), Index::new(row));
+                let text = value.to_text();
+                if !text.is_empty() {
+                    out.push((column, row, text));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Take a pending notes vault path/URI requested by `notes.choose_vault`.
     pub fn take_notes_vault_request(&self) -> Option<String> {
         self.state
