@@ -204,7 +204,7 @@ Ctrl+P/Ctrl+F opens unified search across notes and the active table: note title
 
 Ctrl+F (or the Find button) searches note bodies through the same overlay: tent lands on line 7 of Spring Trip (the Checklist), one row per matching note with line number and snippet, ranked by title. Enter or a click opens the note.
 
-*Get there:* Press Ctrl+F in a note, or click Find. [Full caption and regeneration](screenshots.md#notes-quick-switcher-and-full-text-search)
+*Get there:* Press Ctrl+F in a note, or click Find. [Full caption and regeneration](screenshots.md#global-search-notes--table-cells)
 
 ### Settings tab
 
