@@ -938,14 +938,21 @@ impl SheetahApp {
 
     fn run_global_search_all(&mut self, cx: &mut Context<Self>) {
         self.global_search_scope = sheetah_model::GlobalSearchScope::All;
-        let cache = self.settings.active_workspace.as_ref().map(|d| d.join(".sheetah-search-index-cache.json"));
+        let cache = self
+            .settings
+            .active_workspace
+            .as_ref()
+            .map(|d| d.join(".sheetah-search-index-cache.json"));
         self.workspace.spawn_global_search_index_warm(cache);
         self.workspace.notes().begin_quick_switch();
         self.refresh_global_search(cx);
     }
 
     fn refresh_global_search(&mut self, cx: &mut Context<Self>) {
-        let query = self.workspace.notes().with_state(|s| s.search_query.clone());
+        let query = self
+            .workspace
+            .notes()
+            .with_state(|s| s.search_query.clone());
         let scope = self.global_search_scope;
         let notes = self.workspace.notes().clone();
         let spreadsheet = self.workspace.spreadsheet().clone();
@@ -960,19 +967,22 @@ impl SheetahApp {
             hits.extend(spreadsheet.global_table_cell_hits(&query, scope).await);
             hits
         });
-        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
-            if let Ok(results) = task.await {
-                cx.update(|cx| {
-                    if let Some(this) = this.upgrade() {
-                        this.update(cx, |this, cx| {
-                            this.global_search_results = results;
-                            this.global_search_selected = 0;
-                            cx.notify();
-                        });
-                    }
-                });
-            }
-        }).detach();
+        cx.spawn(
+            async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
+                if let Ok(results) = task.await {
+                    cx.update(|cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, |this, cx| {
+                                this.global_search_results = results;
+                                this.global_search_selected = 0;
+                                cx.notify();
+                            });
+                        }
+                    });
+                }
+            },
+        )
+        .detach();
     }
 
     fn open_note_search_result(&mut self, cx: &mut Context<Self>) {
