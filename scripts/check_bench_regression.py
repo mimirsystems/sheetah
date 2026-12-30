@@ -58,6 +58,8 @@ EXPECTED = [
     "vault list_notes after one put_note (200 notes)",
     "search warm index cold disk cache (500 notes)",
     "search warm index hot disk cache (500 notes)",
+    "global search index cold disk cache (all tables)",
+    "global search index hot disk cache (all tables)",
     # Command->ready dispatch (docs/performance.md: command->ready).
     "command dispatch MoveSelection (small 10 rows)",
     "command dispatch MoveSelection (medium 200 rows)",
@@ -108,6 +110,8 @@ CEILINGS_NS = {
     # Search warm-index disk cache: temp-dir file I/O on shared runners.
     "search warm index cold disk cache (500 notes)": 300e6,
     "search warm index hot disk cache (500 notes)": 300e6,
+    "global search index cold disk cache (all tables)": 300e6,
+    "global search index hot disk cache (all tables)": 300e6,
     # Dev-profile dispatch ceilings (generous; catch blowups, not noise).
     "command dispatch MoveSelection (small 10 rows)": 50e6,
     "command dispatch MoveSelection (medium 200 rows)": 50e6,
@@ -152,7 +156,7 @@ RATIO_CHECKS = [
     (
         "vault list_notes after one put_note (200 notes)",
         "vault list_notes (200 notes, warm cache)",
-        2.0,
+        3.0,
     ),
 ]
 

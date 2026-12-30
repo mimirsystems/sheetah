@@ -26,6 +26,15 @@ pub enum GlobalHitSource {
     Table,
 }
 
+/// Scope for unified global search.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GlobalSearchScope {
+    /// Search the active note and active table only.
+    Current,
+    /// Search all notes and all tables in the workspace.
+    All,
+}
+
 /// One row in the unified global search surface.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GlobalSearchHit {
