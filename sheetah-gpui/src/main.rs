@@ -78,6 +78,7 @@ struct SheetahApp {
     table_trash_selected: usize,
     global_search_results: Vec<sheetah_model::GlobalSearchHit>,
     global_search_selected: usize,
+    global_search_scope: sheetah_model::GlobalSearchScope,
     /// Uid of the selected note as last recorded in the global settings
     /// (`notes.last_opened`); render-time diffs record changes when they differ.
     last_recorded_note: Option<String>,
@@ -202,6 +203,7 @@ impl SheetahApp {
             table_trash_selected: 0,
             global_search_results: Vec::new(),
             global_search_selected: 0,
+            global_search_scope: sheetah_model::GlobalSearchScope::Current,
             last_recorded_note,
             grid_scroll_handle: UniformListScrollHandle::default(),
             keybinding_search: String::new(),
@@ -930,133 +932,47 @@ impl SheetahApp {
     }
 
     fn run_note_search(&mut self, cx: &mut Context<Self>) {
+        self.global_search_scope = sheetah_model::GlobalSearchScope::Current;
+        self.refresh_global_search(cx);
+    }
+
+    fn run_global_search_all(&mut self, cx: &mut Context<Self>) {
+        self.global_search_scope = sheetah_model::GlobalSearchScope::All;
+        let cache = self.settings.active_workspace.as_ref().map(|d| d.join(".sheetah-search-index-cache.json"));
+        self.workspace.spawn_global_search_index_warm(cache);
+        self.workspace.notes().begin_quick_switch();
         self.refresh_global_search(cx);
     }
 
     fn refresh_global_search(&mut self, cx: &mut Context<Self>) {
-        let query = self
-            .workspace
-            .notes()
-            .with_state(|s| s.search_query.clone());
-        let notes = self.workspace.notes().clone();
-        let spreadsheet_state = self.workspace.spreadsheet().state();
-        let table_name = spreadsheet_state
-            .table_id
-            .and_then(|id| spreadsheet_state.tables.iter().find(|t| t.id == id))
-            .map(|t| t.name.clone())
-            .unwrap_or_else(|| "Table".to_string());
-        let table_id = spreadsheet_state.table_id;
-        let cells = spreadsheet_state.cells.clone();
-        let query_for_notes = query.clone();
-        self.spawn_notes_work(cx, async move {
-            let note_hits = notes
-                .global_search_hits(&query_for_notes)
-                .await
-                .unwrap_or_default();
-            // no-op async side; result applied via sync closure below by re-running in UI
-            let _ = note_hits;
-        });
-        // Synchronous compute using current snapshots + async note hits via worker would be better,
-        // but keep it simple: compute table hits now and refresh note hits async.
-        let mut hits: Vec<sheetah_model::GlobalSearchHit> = Vec::new();
-        if let Some(table_id) = table_id {
-            let needle = query.to_lowercase();
-            let needle_trim = needle.trim();
-            if !needle_trim.is_empty() {
-                for (row, row_cells) in cells.iter().enumerate() {
-                    for (column, value) in row_cells.iter().enumerate() {
-                        if value.to_lowercase().contains(needle_trim) {
-                            hits.push(sheetah_model::GlobalSearchHit::from_cell(
-                                table_id,
-                                &table_name,
-                                column as u32,
-                                row as u32,
-                                value,
-                            ));
-                            if hits.len() >= 200 {
-                                break;
-                            }
-                        }
-                    }
-                    if hits.len() >= 200 {
-                        break;
-                    }
-                }
-            }
-        }
-        // Merge note hits async.
-        let notes = self.workspace.notes().clone();
-        let query = self
-            .workspace
-            .notes()
-            .with_state(|s| s.search_query.clone());
-        let existing = hits;
-        self.spawn_notes_work(cx, async move {
-            let _ = notes.global_search_hits(&query).await;
-        });
-        // Simpler: do full async refresh.
+        let query = self.workspace.notes().with_state(|s| s.search_query.clone());
+        let scope = self.global_search_scope;
         let notes = self.workspace.notes().clone();
         let spreadsheet = self.workspace.spreadsheet().clone();
-        let query = self
-            .workspace
-            .notes()
-            .with_state(|s| s.search_query.clone());
-        let _ = existing;
         let task = self.tokio.spawn(async move {
-            let note_hits = notes.global_search_hits(&query).await.unwrap_or_default();
-            let state = spreadsheet.state();
-            let table_name = state
-                .table_id
-                .and_then(|id| state.tables.iter().find(|t| t.id == id))
-                .map(|t| t.name.clone())
-                .unwrap_or_else(|| "Table".to_string());
-            let mut out: Vec<sheetah_model::GlobalSearchHit> = note_hits
+            let mut hits = notes
+                .global_search_hits(&query)
+                .await
+                .unwrap_or_default()
                 .into_iter()
                 .map(sheetah_model::GlobalSearchHit::from_note)
-                .collect();
-            if let Some(table_id) = state.table_id {
-                let needle = query.to_lowercase();
-                let needle = needle.trim();
-                if !needle.is_empty() {
-                    for (row, row_cells) in state.cells.iter().enumerate() {
-                        for (column, value) in row_cells.iter().enumerate() {
-                            if value.to_lowercase().contains(needle) {
-                                out.push(sheetah_model::GlobalSearchHit::from_cell(
-                                    table_id,
-                                    &table_name,
-                                    column as u32,
-                                    row as u32,
-                                    value,
-                                ));
-                                if out.len() >= 200 {
-                                    break;
-                                }
-                            }
-                        }
-                        if out.len() >= 200 {
-                            break;
-                        }
-                    }
-                }
-            }
-            out
+                .collect::<Vec<_>>();
+            hits.extend(spreadsheet.global_table_cell_hits(&query, scope).await);
+            hits
         });
-        cx.spawn(
-            async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
-                if let Ok(results) = task.await {
-                    cx.update(|cx| {
-                        if let Some(this) = this.upgrade() {
-                            this.update(cx, |this, cx| {
-                                this.global_search_results = results;
-                                this.global_search_selected = 0;
-                                cx.notify();
-                            });
-                        }
-                    });
-                }
-            },
-        )
-        .detach();
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
+            if let Ok(results) = task.await {
+                cx.update(|cx| {
+                    if let Some(this) = this.upgrade() {
+                        this.update(cx, |this, cx| {
+                            this.global_search_results = results;
+                            this.global_search_selected = 0;
+                            cx.notify();
+                        });
+                    }
+                });
+            }
+        }).detach();
     }
 
     fn open_note_search_result(&mut self, cx: &mut Context<Self>) {
