@@ -367,7 +367,7 @@ ENTRIES = [
             "opens the note."
         ),
         "trigger": "Press Ctrl+F in a note, or click Find.",
-        "detail": "screenshots.md#notes-quick-switcher-and-full-text-search",
+        "detail": "screenshots.md#global-search-notes--table-cells",
     },
     {
         "file": "docs/screenshots/gpui-settings.png",
