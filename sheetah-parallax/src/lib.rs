@@ -8229,6 +8229,13 @@ impl Demo {
                         use sheetah_model::notes_command::NotesCommand as MC;
                         match command {
                             MC::BeginFullTextSearch => {
+                                if modifiers.shift {
+                                    self.global_search_scope = sheetah_model::GlobalSearchScope::All;
+                                    let cache = self.search_cache_path();
+                                    self.workspace.spawn_global_search_index_warm(cache);
+                                } else {
+                                    self.global_search_scope = sheetah_model::GlobalSearchScope::Current;
+                                }
                                 self.open_note_search(cx);
                                 return;
                             }
