@@ -6442,7 +6442,44 @@ fn button_glyph(button: WindowButton, expanded: bool) -> &'static str {
     }
 }
 
+impl SheetahApp {
+    fn open_startup_paths(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let session = self.workspace.spreadsheet().clone();
+        let notes = self.workspace.notes().clone();
+        cx.spawn(async move |this, cx| {
+            for path in paths {
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                match ext.as_str() {
+                    "csv" | "tsv" => {
+                        let _ = session.import_csv(path).await;
+                    }
+                    "md" | "markdown" => {
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                            let _ = notes.select_note_by_name(stem).await;
+                            let _ = this.update(cx, |this, cx| {
+                                this.view = AppView::Notes;
+                                cx.notify();
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+}
+
 fn run_app() {
+    let startup_paths: Vec<std::path::PathBuf> = std::env::args_os()
+        .skip(1)
+        .map(std::path::PathBuf::from)
+        .collect();
     let settings = Settings::load().unwrap_or_else(|error| {
         eprintln!("sheetah: {error}; using default settings");
         Settings::default()
@@ -6455,6 +6492,7 @@ fn run_app() {
 
         let bounds = Bounds::centered(None, size(px(720.), px(480.)), cx);
         let window_settings = settings.clone();
+        let startup_paths = startup_paths.clone();
         cx.open_window(app_window_options(bounds), move |window, cx| {
             let spreadsheet = cx.new(|cx| SheetahApp::new(window_settings.clone(), cx));
             let entity_id = spreadsheet.entity_id();
@@ -6462,6 +6500,9 @@ fn run_app() {
                 .observe_button_layout_changed(move |_, cx| cx.notify(entity_id))
                 .detach();
             spreadsheet.focus_handle(cx).focus(window, cx);
+            if !startup_paths.is_empty() {
+                spreadsheet.update(cx, |this, cx| this.open_startup_paths(startup_paths, cx));
+            }
             spreadsheet
         })
         .unwrap();
