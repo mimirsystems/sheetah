@@ -1508,11 +1508,15 @@ impl SpreadsheetSession {
 
         match result {
             Ok((loaded, selected_table_tags, available_tags)) => {
+                let name = tables.iter().find(|t| t.id == id).map(|t| t.name.clone()).unwrap_or_else(|| "Table".to_string());
                 self.try_apply(Guard::All, expected, |state| {
                     apply_loaded(state, tables, loaded, "ready");
                     state.selected_table_tags = selected_table_tags;
                     state.available_tags = available_tags;
-                })
+                });
+                crate::settings::Settings::update_global(|s| {
+                    s.record_recent_item(crate::settings::RecentItem::Table { id: id.raw().to_string(), name });
+                });
             }
             Err(error) => self.apply_error(Guard::All, expected, error),
         }

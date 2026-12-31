@@ -52,6 +52,8 @@ pub struct Settings {
     pub recent_workspaces: Vec<PathBuf>,
     /// Command palette history/favorites.
     pub command_palette: CommandPaletteSettings,
+    /// Recently opened items (notes/tables/views), most recent first.
+    pub recent_items: Vec<RecentItem>,
 }
 
 impl Settings {
@@ -239,6 +241,13 @@ impl Settings {
         let mut settings = Self::load_from(Some(&path), None).unwrap_or_default();
         update(&mut settings);
         let _ = settings.write_to(&path);
+    }
+
+    pub fn record_recent_item(&mut self, item: RecentItem) {
+        let key = item.key();
+        self.recent_items.retain(|existing| existing.key() != key);
+        self.recent_items.insert(0, item);
+        self.recent_items.truncate(20);
     }
 }
 
@@ -629,6 +638,25 @@ impl BackendConfig {
             sync: None,
             cache: None,
         }))
+    }
+}
+
+/// Recently opened note/table/view item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RecentItem {
+    Note { uid: String, title: String },
+    Table { id: String, name: String },
+    View { table_id: String, view_id: String, name: String },
+}
+
+impl RecentItem {
+    pub fn key(&self) -> String {
+        match self {
+            Self::Note { uid, .. } => format!("note:{uid}"),
+            Self::Table { id, .. } => format!("table:{id}"),
+            Self::View { view_id, .. } => format!("view:{view_id}"),
+        }
     }
 }
 
