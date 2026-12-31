@@ -1266,6 +1266,10 @@ impl SheetahApp {
                 let notes_blocked = modifiers.alt || modifiers.platform || modifiers.function;
                 // Resolve the action under one brief borrow of the notes
                 // state instead of cloning it for every keydown.
+                if modifiers.control && modifiers.shift && key.eq_ignore_ascii_case("f") {
+                    self.run_global_search_all(cx);
+                    return;
+                }
                 let action = self.workspace.notes().with_state(|state| {
                     notes_key_action(
                         state,
