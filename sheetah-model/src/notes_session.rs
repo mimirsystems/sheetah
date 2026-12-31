@@ -815,6 +815,8 @@ impl<S: NoteStore> NotesSession<S> {
 
         match result {
             Ok((note, view)) => {
+                let title = note.title().to_owned();
+                let uid = note.id.uid.to_string();
                 self.try_apply(expected, |state| {
                     let same_note = state
                         .selected
@@ -830,6 +832,9 @@ impl<S: NoteStore> NotesSession<S> {
                     } else {
                         state.status = "kept previous content (empty reload)".to_owned();
                     }
+                });
+                crate::settings::Settings::update_global(|s| {
+                    s.record_recent_item(crate::settings::RecentItem::Note { uid, title });
                 });
                 Ok(())
             }
