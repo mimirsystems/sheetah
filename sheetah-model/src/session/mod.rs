@@ -1612,7 +1612,7 @@ impl SpreadsheetSession {
     /// selection on the same underlying row), and the selection is persisted per table, the
     /// same way `select_table` persists the active table.
     pub async fn select_view(&self, id: ViewId) {
-        let table_id = {
+        let (table_id, view_name) = {
             let mut state = self.state.lock().expect("session state lock");
             let Some(table_id) = state.table_id else {
                 return;
@@ -1620,9 +1620,10 @@ impl SpreadsheetSession {
             if state.active_view == id || !state.views.iter().any(|view| view.id == id) {
                 return;
             }
+            let view_name = state.views.iter().find(|view| view.id == id).map(|v| v.name.clone()).unwrap_or_else(|| "View".to_string());
             state.active_view = id;
             apply_view_spec(&mut state);
-            table_id
+            (table_id, view_name)
         };
 
         // Persist the selection; the display state is already applied above.
@@ -1634,7 +1635,16 @@ impl SpreadsheetSession {
         }
         .await;
         match result {
-            Ok(()) => self.set_status("ready"),
+            Ok(()) => {
+                crate::settings::Settings::update_global(|s| {
+                    s.record_recent_item(crate::settings::RecentItem::View {
+                        table_id: table_id.raw().to_string(),
+                        view_id: id.raw().to_string(),
+                        name: view_name,
+                    });
+                });
+                self.set_status("ready")
+            }
             Err(error) => self.set_status(error_status(&error)),
         }
     }
