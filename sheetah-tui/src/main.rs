@@ -558,14 +558,19 @@ async fn handle_app_key(
             {
                 return handle_replace_key(app, key).await;
             }
-            match app.pane {
+            let out = match app.pane {
                 // Command steps/palette/path prompts opened from the tree pane
                 // (e.g. workspace switch/create) need the spreadsheet handler.
                 Pane::Tree if !spreadsheet_modal => handle_tree_key(app, key).await,
                 Pane::Tree | Pane::Grid => {
                     handle_key(app.workspace.spreadsheet(), key, settings).await
                 }
+            };
+            if let Some(uid) = app.workspace.spreadsheet().take_open_note_request() {
+                let _ = app.workspace.notes().restore_by_uid(&uid).await;
+                app.view = View::Notes;
             }
+            out
         }
         View::Notes => {
             handle_notes_key(

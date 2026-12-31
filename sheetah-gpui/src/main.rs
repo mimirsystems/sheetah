@@ -1468,6 +1468,7 @@ impl SheetahApp {
             cx.notify();
             return;
         }
+
         // The type dropdown is window chrome, not session state: close it whenever a key begins,
         // commits, or cancels the column editor, and leave it open while its name is typed.
         if closes_column_dropdown(&command, self.workspace.spreadsheet().input_mode()) {
@@ -1507,6 +1508,14 @@ impl SheetahApp {
             this.update(cx, |this, cx| {
                 if let Some(exclude) = this.workspace.spreadsheet().take_random_file_request() {
                     this.workspace.pick_random_file(&exclude);
+                }
+                if let Some(uid) = this.workspace.spreadsheet().take_open_note_request() {
+                    let notes = this.workspace.notes().clone();
+                    cx.spawn(async move |this, cx| {
+                        let _ = notes.restore_by_uid(&uid).await;
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    })
+                    .detach();
                 }
                 this.apply_pending_tree_selection();
                 // Pick up keybinding changes saved by the keybindings flow.

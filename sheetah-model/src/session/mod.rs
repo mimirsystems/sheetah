@@ -96,6 +96,8 @@ pub struct SpreadsheetState {
     /// Random file selection requested by the `file.random` command, awaiting
     /// frontend pickup (exclude list of node ids).
     pub random_file_request: Option<Vec<crate::tree::NodeId>>,
+    /// Note-open request (uid) requested by recent-items/palette, awaiting frontend pickup.
+    pub open_note_request: Option<String>,
     /// Notes migration requested by the `notes.migrate` command flow.
     /// Frontend takes it and runs the migration on the notes session.
     pub notes_migrate_request: Option<(
@@ -661,6 +663,7 @@ impl SpreadsheetSession {
                 command_step: None,
                 theme_request: None,
                 random_file_request: None,
+                open_note_request: None,
                 notes_migrate_request: None,
                 notes_vault_request: None,
                 status: "loading".to_string(),
@@ -4918,6 +4921,14 @@ impl SpreadsheetSession {
             .take()
     }
 
+    pub fn take_open_note_request(&self) -> Option<String> {
+        self.state
+            .lock()
+            .expect("session state lock")
+            .open_note_request
+            .take()
+    }
+
     /// Take a pending notes migration requested by the `notes.migrate` flow.
     pub fn take_notes_migrate_request(
         &self,
@@ -5205,6 +5216,12 @@ impl SpreadsheetSession {
                     .lock()
                     .expect("session state lock")
                     .random_file_request = Some(exclude);
+            }
+            Command::OpenNote(uid) => {
+                self.state
+                    .lock()
+                    .expect("session state lock")
+                    .open_note_request = Some(uid);
             }
             Command::SelectAdjacentView(direction) => {
                 self.select_adjacent_view(direction).await;
