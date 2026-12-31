@@ -5309,8 +5309,7 @@ impl SpreadsheetSession {
             | Command::BeginFileRename
             | Command::DuplicateFile
             | Command::BeginDeleteFolder
-            | Command::CollapseAllDirs
-            | Command::OpenNote(_) => {
+            | Command::CollapseAllDirs => {
                 // Frontend-owned actions.
             }
             Command::OpenKeybindingsPanel => self.show_shortcut_reference(),
