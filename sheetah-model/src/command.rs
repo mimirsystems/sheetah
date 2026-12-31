@@ -12,6 +12,7 @@ use crate::session::SpreadsheetState;
 use crate::table::TableId;
 use crate::tree::{NodeId, TreeCommand};
 use crate::view::ViewId;
+use std::borrow::Cow;
 
 /// A platform-neutral key press. Frontends translate their native event into this so the keymap
 /// never mentions crossterm or GPUI types.
@@ -121,6 +122,11 @@ pub enum Command {
     SelectAdjacentView(i32),
     /// Switch to a stored view of the active table by id (a view-list click).
     SelectView(ViewId),
+    /// Switch to a table and then a view (recent-items / deep links).
+    SelectTableView {
+        table: TableId,
+        view: ViewId,
+    },
     /// Create a named view on the active table and switch to it. The caller
     /// supplies the name (GPUI picks the next free `ViewN`); empty or
     /// duplicate names and deleting the last view are refused by the session
@@ -244,6 +250,8 @@ pub enum Command {
     RandomFile {
         exclude: Vec<NodeId>,
     },
+    /// Open a note by uid (frontend-owned; handled by notes session/frontends).
+    OpenNote(String),
     /// Run a workspace-tree action. `WorkspaceSession` dispatches these; the spreadsheet
     /// session rejects them.
     Tree(TreeCommand),
@@ -334,7 +342,7 @@ pub struct PaletteEntry {
     pub id: &'static str,
     /// Human-readable name shown in the palette. Multi-step entries end in
     /// `…` to signal that choosing one asks follow-up questions.
-    pub label: &'static str,
+    pub label: Cow<'static, str>,
     /// The command run when the entry is chosen.
     pub command: Command,
     /// The precondition that must hold for the entry to be offered.
@@ -360,6 +368,50 @@ pub fn palette_entries(state: &SpreadsheetState) -> Vec<PaletteEntry> {
     palette_entries_for_state(Some(state))
 }
 
+pub fn recent_palette_entries(items: &[crate::settings::RecentItem]) -> Vec<PaletteEntry> {
+    let mut out = Vec::new();
+    for item in items.iter().take(8) {
+        match item {
+            crate::settings::RecentItem::Table { id, name } => {
+                if let Ok(raw) = id.parse::<u128>() {
+                    out.push(PaletteEntry {
+                        id: "recent.table",
+                        label: Cow::Owned(format!("Recent table: {name}")),
+                        command: Command::SelectTable(crate::table::TableId::new(raw)),
+                        context: CommandContext::Always,
+                    });
+                }
+            }
+            crate::settings::RecentItem::View {
+                table_id,
+                view_id,
+                name,
+            } => {
+                if let (Ok(t), Ok(v)) = (table_id.parse::<u128>(), view_id.parse::<u32>()) {
+                    out.push(PaletteEntry {
+                        id: "recent.view",
+                        label: Cow::Owned(format!("Recent view: {name}")),
+                        command: Command::SelectTableView {
+                            table: crate::table::TableId::new(t),
+                            view: crate::view::ViewId::new(v),
+                        },
+                        context: CommandContext::Always,
+                    });
+                }
+            }
+            crate::settings::RecentItem::Note { uid, title } => {
+                out.push(PaletteEntry {
+                    id: "recent.note",
+                    label: Cow::Owned(format!("Recent note: {title}")),
+                    command: Command::OpenNote(uid.clone()),
+                    context: CommandContext::Always,
+                });
+            }
+        }
+    }
+    out
+}
+
 fn palette_entries_for_state(state: Option<&SpreadsheetState>) -> Vec<PaletteEntry> {
     use CommandContext::{
         ActiveTable, ActiveTableWithColumns, Always, AnyTable, MultipleBackends, MultipleTables,
@@ -368,127 +420,127 @@ fn palette_entries_for_state(state: Option<&SpreadsheetState>) -> Vec<PaletteEnt
     let entries = vec![
         PaletteEntry {
             id: "table.new",
-            label: "New table",
+            label: Cow::Borrowed("New table"),
             command: Command::CreateTable,
             context: Always,
         },
         PaletteEntry {
             id: "table.new-named",
-            label: "New named table…",
+            label: Cow::Borrowed("New named table…"),
             command: Command::BeginMultiStep("table.new-named"),
             context: Always,
         },
         PaletteEntry {
             id: "table.rename",
-            label: "Rename table",
+            label: Cow::Borrowed("Rename table"),
             command: Command::BeginRename,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "view.rename",
-            label: "Rename view",
+            label: Cow::Borrowed("Rename view"),
             command: Command::BeginViewRename,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "table.delete",
-            label: "Delete file",
+            label: Cow::Borrowed("Delete file"),
             command: Command::DeleteTable,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "table.import-csv",
-            label: "Import CSV",
+            label: Cow::Borrowed("Import CSV"),
             command: Command::BeginImportCsv,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "table.export-csv",
-            label: "Export CSV",
+            label: Cow::Borrowed("Export CSV"),
             command: Command::BeginExportCsv,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "table.export",
-            label: "Export table to file…",
+            label: Cow::Borrowed("Export table to file…"),
             command: Command::BeginMultiStep("table.export"),
             context: AnyTable,
         },
         PaletteEntry {
             id: "table.import-backend",
-            label: "Import CSV into backend…",
+            label: Cow::Borrowed("Import CSV into backend…"),
             command: Command::BeginMultiStep("table.import"),
             context: MultipleBackends,
         },
         PaletteEntry {
             id: "table.save",
-            label: "Save",
+            label: Cow::Borrowed("Save"),
             command: Command::Save,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "row.add",
-            label: "Add row",
+            label: Cow::Borrowed("Add row"),
             command: Command::AddRow,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "column.add",
-            label: "Add column",
+            label: Cow::Borrowed("Add column"),
             command: Command::AddColumn,
             context: ActiveTable,
         },
         PaletteEntry {
             id: "column.edit",
-            label: "Edit column",
+            label: Cow::Borrowed("Edit column"),
             command: Command::BeginColumnEditor,
             context: ActiveTableWithColumns,
         },
         PaletteEntry {
             id: "column.sort",
-            label: "Cycle sort",
+            label: Cow::Borrowed("Cycle sort"),
             command: Command::CycleSort,
             context: ActiveTableWithColumns,
         },
         PaletteEntry {
             id: "column.filter",
-            label: "Filter column",
+            label: Cow::Borrowed("Filter column"),
             command: Command::BeginFilter,
             context: ActiveTableWithColumns,
         },
         PaletteEntry {
             id: "cell.edit",
-            label: "Edit cell",
+            label: Cow::Borrowed("Edit cell"),
             command: Command::StartEdit,
             context: ActiveTableWithColumns,
         },
         PaletteEntry {
             id: "cell.search",
-            label: "Search cells…",
+            label: Cow::Borrowed("Search cells…"),
             command: Command::BeginMultiStep("table.search"),
             context: ActiveTableWithColumns,
         },
         PaletteEntry {
             id: "cell.replace",
-            label: "Find and replace…",
+            label: Cow::Borrowed("Find and replace…"),
             command: Command::BeginReplace,
             context: ActiveTableWithColumns,
         },
         PaletteEntry {
             id: "table.next",
-            label: "Next table",
+            label: Cow::Borrowed("Next table"),
             command: Command::SelectAdjacentTable(1),
             context: MultipleTables,
         },
         PaletteEntry {
             id: "table.previous",
-            label: "Previous table",
+            label: Cow::Borrowed("Previous table"),
             command: Command::SelectAdjacentTable(-1),
             context: MultipleTables,
         },
         PaletteEntry {
             id: "table.random",
-            label: "Random table",
+            label: Cow::Borrowed("Random table"),
             command: Command::RandomTable {
                 exclude: Vec::new(),
             },
@@ -496,133 +548,133 @@ fn palette_entries_for_state(state: Option<&SpreadsheetState>) -> Vec<PaletteEnt
         },
         PaletteEntry {
             id: "table.switch",
-            label: "Switch table…",
+            label: Cow::Borrowed("Switch table…"),
             command: Command::BeginMultiStep("table.switch"),
             context: MultipleTables,
         },
         PaletteEntry {
             id: "backend.switch",
-            label: "Switch backend…",
+            label: Cow::Borrowed("Switch backend…"),
             command: Command::BeginMultiStep("backend.switch"),
             context: MultipleBackends,
         },
         PaletteEntry {
             id: "backend.add",
-            label: "Add backend…",
+            label: Cow::Borrowed("Add backend…"),
             command: Command::BeginMultiStep("backend.add"),
             context: WorkspaceAttached,
         },
         PaletteEntry {
             id: "backend.remove",
-            label: "Remove backend…",
+            label: Cow::Borrowed("Remove backend…"),
             command: Command::BeginMultiStep("backend.remove"),
             context: MultipleBackends,
         },
         PaletteEntry {
             id: "workspace.switch",
-            label: "Switch workspace…",
+            label: Cow::Borrowed("Switch workspace…"),
             command: Command::BeginMultiStep("workspace.switch"),
             context: Always,
         },
         PaletteEntry {
             id: "workspace.create",
-            label: "Create workspace…",
+            label: Cow::Borrowed("Create workspace…"),
             command: Command::BeginMultiStep("workspace.create"),
             context: Always,
         },
         PaletteEntry {
             id: "theme.switch",
-            label: "Switch theme…",
+            label: Cow::Borrowed("Switch theme…"),
             command: Command::BeginMultiStep("appearance.theme"),
             context: Always,
         },
         PaletteEntry {
             id: "keybindings.lookup",
-            label: "Look up keybinding…",
+            label: Cow::Borrowed("Look up keybinding…"),
             command: Command::BeginMultiStep("keybindings.lookup"),
             context: Always,
         },
         PaletteEntry {
             id: "keybindings.set",
-            label: "Set keybinding…",
+            label: Cow::Borrowed("Set keybinding…"),
             command: Command::BeginMultiStep("keybindings.set"),
             context: Always,
         },
         PaletteEntry {
             id: "keybindings.conflicts",
-            label: "Show keybinding conflicts",
+            label: Cow::Borrowed("Show keybinding conflicts"),
             command: Command::ShowKeybindingConflicts,
             context: Always,
         },
         PaletteEntry {
             id: "workspace.refresh",
-            label: "Refresh from disk",
+            label: Cow::Borrowed("Refresh from disk"),
             command: Command::RefreshFromDisk,
             context: Always,
         },
         PaletteEntry {
             id: "notes.search",
-            label: "Search notes",
+            label: Cow::Borrowed("Search notes"),
             command: Command::BeginNoteSearch,
             context: Always,
         },
         PaletteEntry {
             id: "file.move",
-            label: "Move file/folder",
+            label: Cow::Borrowed("Move file/folder"),
             command: Command::BeginFileMove,
             context: Always,
         },
         PaletteEntry {
             id: "file.new_folder",
-            label: "New folder",
+            label: Cow::Borrowed("New folder"),
             command: Command::BeginNewFolder,
             context: Always,
         },
         PaletteEntry {
             id: "file.rename",
-            label: "Rename file/folder",
+            label: Cow::Borrowed("Rename file/folder"),
             command: Command::BeginFileRename,
             context: Always,
         },
         PaletteEntry {
             id: "file.duplicate",
-            label: "Duplicate file/note",
+            label: Cow::Borrowed("Duplicate file/note"),
             command: Command::DuplicateFile,
             context: Always,
         },
         PaletteEntry {
             id: "file.delete_folder",
-            label: "Delete folder…",
+            label: Cow::Borrowed("Delete folder…"),
             command: Command::BeginDeleteFolder,
             context: Always,
         },
         PaletteEntry {
             id: "file.collapse_all",
-            label: "Collapse all folders",
+            label: Cow::Borrowed("Collapse all folders"),
             command: Command::CollapseAllDirs,
             context: Always,
         },
         PaletteEntry {
             id: "app.shortcuts",
-            label: "Keyboard shortcuts",
+            label: Cow::Borrowed("Keyboard shortcuts"),
             command: Command::ShowShortcutReference,
             context: Always,
         },
         PaletteEntry {
             id: "notes.migrate",
-            label: "Migrate notes…",
+            label: Cow::Borrowed("Migrate notes…"),
             command: Command::BeginMultiStep("notes.migrate"),
             context: Always,
         },
         PaletteEntry {
             id: "notes.choose_vault",
-            label: "Choose notes vault…",
+            label: Cow::Borrowed("Choose notes vault…"),
             command: Command::BeginMultiStep("notes.choose_vault"),
             context: Always,
         },
         PaletteEntry {
             id: "file.random",
-            label: "Random file",
+            label: Cow::Borrowed("Random file"),
             command: Command::RandomFile {
                 exclude: Vec::new(),
             },
@@ -630,25 +682,25 @@ fn palette_entries_for_state(state: Option<&SpreadsheetState>) -> Vec<PaletteEnt
         },
         PaletteEntry {
             id: "tag.filter",
-            label: "Filter by tag",
+            label: Cow::Borrowed("Filter by tag"),
             command: Command::BeginTagFilter,
             context: AnyTable,
         },
         PaletteEntry {
             id: "tag.clear-filter",
-            label: "Clear tag filter",
+            label: Cow::Borrowed("Clear tag filter"),
             command: Command::ClearTagFilter,
             context: TagFilterActive,
         },
         PaletteEntry {
             id: "edit.undo",
-            label: "Undo",
+            label: Cow::Borrowed("Undo"),
             command: Command::Undo,
             context: UndoAvailable,
         },
         PaletteEntry {
             id: "edit.redo",
-            label: "Redo",
+            label: Cow::Borrowed("Redo"),
             command: Command::Redo,
             context: RedoAvailable,
         },
@@ -662,12 +714,22 @@ fn palette_entries_for_state(state: Option<&SpreadsheetState>) -> Vec<PaletteEnt
 /// Palette entries ranked for `query`: a case-insensitive fuzzy match over each label. An empty
 /// query keeps the registry order.
 pub fn matching_palette_entries(query: &str, state: &SpreadsheetState) -> Vec<PaletteEntry> {
+    matching_palette_entries_with_recent(query, state, &[])
+}
+
+pub fn matching_palette_entries_with_recent(
+    query: &str,
+    state: &SpreadsheetState,
+    recent_items: &[crate::settings::RecentItem],
+) -> Vec<PaletteEntry> {
     let query = query.trim();
-    let mut scored: Vec<(i32, usize, PaletteEntry)> = palette_entries(state)
+    let mut all = recent_palette_entries(recent_items);
+    all.extend(palette_entries(state));
+    let mut scored: Vec<(i32, usize, PaletteEntry)> = all
         .into_iter()
         .enumerate()
         .filter_map(|(index, entry)| {
-            fuzzy_score(query, entry.label).map(|score| (score, index, entry))
+            fuzzy_score(query, entry.label.as_ref()).map(|score| (score, index, entry))
         })
         .collect();
     scored.sort_by(

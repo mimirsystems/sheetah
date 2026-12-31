@@ -3,8 +3,8 @@ use crate::error::SheetahError;
 use crate::session::{ColumnFilterDraft, SpreadsheetState};
 use crate::settings::{
     AppearanceSettings, BackendConfig, CacheConfig, CacheMode, ColorMode, FilePickerMode, KeyChord,
-    KeyModifiers, Keybindings, RemoteConnectionConfig, Settings, SyncPolicy, WORKSPACE_CONFIG_FILE,
-    WORKSPACE_SETTINGS_FILE, WorkspaceConfig, config_dir_in,
+    KeyModifiers, Keybindings, RecentItem, RemoteConnectionConfig, Settings, SyncPolicy,
+    WORKSPACE_CONFIG_FILE, WORKSPACE_SETTINGS_FILE, WorkspaceConfig, config_dir_in,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1131,4 +1131,24 @@ fn remote_backend_config_rejects_inline_secrets_and_missing_cache() {
     missing_connection.connection = None;
     let err = settings_error(missing_connection.validate().unwrap_err());
     assert!(err.contains("requires a connection"));
+}
+
+#[test]
+fn recent_items_dedupe_and_cap() {
+    let mut settings = Settings::default();
+    settings.record_recent_item(RecentItem::Table {
+        id: "1".into(),
+        name: "A".into(),
+    });
+    settings.record_recent_item(RecentItem::Note {
+        uid: "n1".into(),
+        title: "N".into(),
+    });
+    settings.record_recent_item(RecentItem::Table {
+        id: "1".into(),
+        name: "A2".into(),
+    });
+    assert_eq!(settings.recent_items.len(), 2);
+    assert!(matches!(&settings.recent_items[0], RecentItem::Table { name, .. } if name == "A2"));
+    assert!(matches!(&settings.recent_items[1], RecentItem::Note { .. }));
 }

@@ -645,9 +645,19 @@ impl BackendConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RecentItem {
-    Note { uid: String, title: String },
-    Table { id: String, name: String },
-    View { table_id: String, view_id: String, name: String },
+    Note {
+        uid: String,
+        title: String,
+    },
+    Table {
+        id: String,
+        name: String,
+    },
+    View {
+        table_id: String,
+        view_id: String,
+        name: String,
+    },
 }
 
 impl RecentItem {

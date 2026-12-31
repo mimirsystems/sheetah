@@ -6604,7 +6604,7 @@ impl Demo {
                 }
                 for ix in ordered {
                     let entry = &palette.entries[ix];
-                    let label = entry.label;
+                    let label = entry.label.clone();
                     let id = entry.id;
                     let is_pinned = self.pinned_commands.iter().any(|p| p == id);
                     rows.push(

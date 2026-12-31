@@ -62,7 +62,7 @@ fn table_title_names_the_table_with_a_generic_fallback() {
 fn entry(id: &'static str, label: &'static str, command: Command) -> PaletteEntry {
     PaletteEntry {
         id,
-        label,
+        label: std::borrow::Cow::Borrowed(label),
         command,
         context: CommandContext::Always,
     }

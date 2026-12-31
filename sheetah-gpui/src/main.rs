@@ -4154,7 +4154,7 @@ impl SheetahApp {
                                     .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                                         this.run_command(Command::RunPaletteEntryAt(index), cx);
                                     }))
-                                    .child(entry.label),
+                                    .child(entry.label.clone()),
                             )
                             .child(
                                 div()

@@ -1508,14 +1508,21 @@ impl SpreadsheetSession {
 
         match result {
             Ok((loaded, selected_table_tags, available_tags)) => {
-                let name = tables.iter().find(|t| t.id == id).map(|t| t.name.clone()).unwrap_or_else(|| "Table".to_string());
+                let name = tables
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| "Table".to_string());
                 self.try_apply(Guard::All, expected, |state| {
                     apply_loaded(state, tables, loaded, "ready");
                     state.selected_table_tags = selected_table_tags;
                     state.available_tags = available_tags;
                 });
                 crate::settings::Settings::update_global(|s| {
-                    s.record_recent_item(crate::settings::RecentItem::Table { id: id.raw().to_string(), name });
+                    s.record_recent_item(crate::settings::RecentItem::Table {
+                        id: id.raw().to_string(),
+                        name,
+                    });
                 });
             }
             Err(error) => self.apply_error(Guard::All, expected, error),
@@ -1620,7 +1627,12 @@ impl SpreadsheetSession {
             if state.active_view == id || !state.views.iter().any(|view| view.id == id) {
                 return;
             }
-            let view_name = state.views.iter().find(|view| view.id == id).map(|v| v.name.clone()).unwrap_or_else(|| "View".to_string());
+            let view_name = state
+                .views
+                .iter()
+                .find(|view| view.id == id)
+                .map(|v| v.name.clone())
+                .unwrap_or_else(|| "View".to_string());
             state.active_view = id;
             apply_view_spec(&mut state);
             (table_id, view_name)
@@ -5198,6 +5210,10 @@ impl SpreadsheetSession {
                 self.select_adjacent_view(direction).await;
             }
             Command::SelectView(id) => self.select_view(id).await,
+            Command::SelectTableView { table, view } => {
+                self.select_table(table).await?;
+                self.select_view(view).await;
+            }
             Command::CreateView(name) => self.create_view(&name).await?,
             Command::DeleteView(id) => self.delete_view(id).await?,
             Command::BeginViewRename => self.begin_view_rename(),
@@ -5276,7 +5292,8 @@ impl SpreadsheetSession {
             | Command::BeginFileRename
             | Command::DuplicateFile
             | Command::BeginDeleteFolder
-            | Command::CollapseAllDirs => {
+            | Command::CollapseAllDirs
+            | Command::OpenNote(_) => {
                 // Frontend-owned actions.
             }
             Command::OpenKeybindingsPanel => self.show_shortcut_reference(),
@@ -5356,7 +5373,11 @@ fn refresh_command_palette(state: &mut SpreadsheetState) {
     let view = palette.view;
     match view {
         crate::command::PaletteView::Commands => {
-            let entries = crate::command::matching_palette_entries(&query, state);
+            let recent = crate::settings::Settings::load()
+                .unwrap_or_default()
+                .recent_items;
+            let entries =
+                crate::command::matching_palette_entries_with_recent(&query, state, &recent);
             if let Some(palette) = state.command_palette.as_mut() {
                 palette.entries = entries;
                 palette.selected = 0;
