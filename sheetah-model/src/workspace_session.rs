@@ -147,11 +147,10 @@ impl<N: NoteStore> WorkspaceSession<N> {
         let spreadsheet = self.spreadsheet.clone();
         let index = self.global_search_index.clone();
         tokio::spawn(async move {
-            if let Some(path) = cache_path.as_ref() {
-                if let Some(cached) = crate::global_search::GlobalSearchIndex::load_from_disk(path)
-                {
-                    *index.lock().expect("global search index lock") = cached;
-                }
+            if let Some(path) = cache_path.as_ref()
+                && let Some(cached) = crate::global_search::GlobalSearchIndex::load_from_disk(path)
+            {
+                *index.lock().expect("global search index lock") = cached;
             }
             let tables = spreadsheet.state().tables.clone();
             for table in tables {
@@ -217,20 +216,22 @@ impl<N: NoteStore> WorkspaceSession<N> {
             }
             crate::note_search::GlobalSearchScope::All => {
                 // Refresh all tables into the index, then query.
-                {
-                    let mut index = self
-                        .global_search_index
-                        .lock()
-                        .expect("global search index lock");
-                    for table in &state.tables {
-                        if let Ok(cells) = self.spreadsheet.table_cell_texts(table.id).await {
-                            index.replace_table_cells(table.id, &table.name, cells);
-                        }
+                let mut updates = Vec::new();
+                for table in &state.tables {
+                    if let Ok(cells) = self.spreadsheet.table_cell_texts(table.id).await {
+                        updates.push((table.id, table.name.clone(), cells));
                     }
-                    let found = index.search_tables(query, 300);
-                    drop(index);
-                    hits.extend(found);
                 }
+                let mut index = self
+                    .global_search_index
+                    .lock()
+                    .expect("global search index lock");
+                for (id, name, cells) in updates {
+                    index.replace_table_cells(id, &name, cells);
+                }
+                let found = index.search_tables(query, 300);
+                drop(index);
+                hits.extend(found);
             }
         }
         Ok(hits)
