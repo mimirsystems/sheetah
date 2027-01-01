@@ -587,7 +587,10 @@ pub fn command_palette_lines(state: &SpreadsheetState, locale: &str) -> Option<V
                     format!("{marker} {}", i18n::t(locale, &key))
                 }));
             }
-            lines.push(i18n::t(locale, i18n::keys::TUI_LABEL_TYPE_TO_FILTER).to_string());
+            lines.push(format!(
+                "{}  Ctrl+P pin/unpin",
+                i18n::t(locale, i18n::keys::TUI_LABEL_TYPE_TO_FILTER)
+            ));
         }
         sheetah_model::PaletteView::Shortcuts => {
             if palette.shortcuts.is_empty() {
