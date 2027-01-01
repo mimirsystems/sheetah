@@ -577,20 +577,35 @@ pub fn command_palette_lines(state: &SpreadsheetState, locale: &str) -> Option<V
     let palette = state.command_palette.as_ref()?;
     let mut lines = vec![format!("> {}", palette.query), String::new()];
     match palette.view {
-        sheetah_model::PaletteView::Commands => {
+        sheetah_model::PaletteView::Commands | sheetah_model::PaletteView::QuickSwitch => {
             if palette.entries.is_empty() {
                 lines.push(i18n::t(locale, i18n::keys::TUI_LABEL_NO_MATCHING_COMMANDS).to_string());
             } else {
                 lines.extend(palette.entries.iter().enumerate().map(|(index, entry)| {
                     let marker = if index == palette.selected { ">" } else { " " };
-                    let key = format!("cmd.{}.label", entry.id);
-                    format!("{marker} {}", i18n::t(locale, &key))
+                    let label = if entry.id.starts_with("recent.")
+                        || matches!(palette.view, sheetah_model::PaletteView::QuickSwitch)
+                    {
+                        entry.label.to_string()
+                    } else {
+                        let key = format!("cmd.{}.label", entry.id);
+                        i18n::t(locale, &key).to_string()
+                    };
+                    format!("{marker} {label}")
                 }));
             }
-            lines.push(format!(
-                "{}  Ctrl+P pin/unpin",
-                i18n::t(locale, i18n::keys::TUI_LABEL_TYPE_TO_FILTER)
-            ));
+            let hint = if matches!(palette.view, sheetah_model::PaletteView::QuickSwitch) {
+                format!(
+                    "{}  (recent notes/tables/views)",
+                    i18n::t(locale, i18n::keys::TUI_LABEL_TYPE_TO_FILTER)
+                )
+            } else {
+                format!(
+                    "{}  Ctrl+P pin/unpin",
+                    i18n::t(locale, i18n::keys::TUI_LABEL_TYPE_TO_FILTER)
+                )
+            };
+            lines.push(hint);
         }
         sheetah_model::PaletteView::Shortcuts => {
             if palette.shortcuts.is_empty() {

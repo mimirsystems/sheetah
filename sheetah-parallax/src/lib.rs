@@ -6612,9 +6612,10 @@ impl Demo {
         let title = match palette.view {
             sheetah_model::PaletteView::Commands => "Commands",
             sheetah_model::PaletteView::Shortcuts => "Keyboard shortcuts",
+            sheetah_model::PaletteView::QuickSwitch => "Quick switch",
         };
         match palette.view {
-            sheetah_model::PaletteView::Commands => {
+            sheetah_model::PaletteView::Commands | sheetah_model::PaletteView::QuickSwitch => {
                 // With an empty query, pinned then recent commands lead the list;
                 // a typed query uses the session's match ranking as-is.
                 let ordered: Vec<usize> = if palette.query.is_empty() {

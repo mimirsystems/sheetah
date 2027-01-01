@@ -199,6 +199,8 @@ pub enum Command {
     RunPaletteEntryAt(usize),
     /// Open the keyboard-shortcut reference in the command palette.
     ShowShortcutReference,
+    /// Open quick switch (recent notes/tables/views).
+    ShowQuickSwitch,
     /// Start the multi-step command flow registered under this id (see
     /// [`multi_step_flow`]). Steps are answered with `Commit` until the flow
     /// finishes and runs its final action.
@@ -663,6 +665,12 @@ fn palette_entries_for_state(state: Option<&SpreadsheetState>) -> Vec<PaletteEnt
             context: Always,
         },
         PaletteEntry {
+            id: "app.quick_switch",
+            label: Cow::Borrowed("Quick switch…"),
+            command: Command::ShowQuickSwitch,
+            context: Always,
+        },
+        PaletteEntry {
             id: "notes.migrate",
             label: Cow::Borrowed("Migrate notes…"),
             command: Command::BeginMultiStep("notes.migrate"),
@@ -750,6 +758,7 @@ pub enum PaletteView {
     #[default]
     Commands,
     Shortcuts,
+    QuickSwitch,
 }
 
 /// Open command palette: the query, the matching entries, and the highlighted row.
@@ -786,6 +795,17 @@ impl CommandPalette {
         }
     }
 
+    /// Open quick switch for recent notes/tables/views.
+    pub fn open_quick_switch(recent_items: &[crate::settings::RecentItem]) -> Self {
+        Self {
+            view: PaletteView::QuickSwitch,
+            query: String::new(),
+            entries: recent_palette_entries(recent_items),
+            shortcuts: Vec::new(),
+            selected: 0,
+        }
+    }
+
     /// Replace the query and re-rank entries/rows, resetting the highlight.
     pub fn set_query(&mut self, query: String, state: &SpreadsheetState) {
         self.query = query;
@@ -814,6 +834,26 @@ impl CommandPalette {
                         .collect()
                 };
             }
+            PaletteView::QuickSwitch => {
+                let recent = crate::settings::Settings::load()
+                    .unwrap_or_default()
+                    .recent_items;
+                let q = self.query.trim();
+                let all = recent_palette_entries(&recent);
+                self.entries = if q.is_empty() {
+                    all
+                } else {
+                    let mut scored: Vec<(i32, usize, PaletteEntry)> = all
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(index, entry)| {
+                            fuzzy_score(q, entry.label.as_ref()).map(|score| (score, index, entry))
+                        })
+                        .collect();
+                    scored.sort_by(|(ls, li, _), (rs, ri, _)| rs.cmp(ls).then_with(|| li.cmp(ri)));
+                    scored.into_iter().map(|(_, _, e)| e).collect()
+                };
+            }
         }
         self.selected = 0;
     }
@@ -831,14 +871,14 @@ impl CommandPalette {
 
     pub fn visible_len(&self) -> usize {
         match self.view {
-            PaletteView::Commands => self.entries.len(),
+            PaletteView::Commands | PaletteView::QuickSwitch => self.entries.len(),
             PaletteView::Shortcuts => self.shortcuts.len(),
         }
     }
 
     pub fn selected_entry(&self) -> Option<&PaletteEntry> {
         match self.view {
-            PaletteView::Commands => self.entries.get(self.selected),
+            PaletteView::Commands | PaletteView::QuickSwitch => self.entries.get(self.selected),
             PaletteView::Shortcuts => None,
         }
     }
@@ -846,7 +886,7 @@ impl CommandPalette {
     pub fn selected_shortcut(&self) -> Option<&ShortcutRef> {
         match self.view {
             PaletteView::Shortcuts => self.shortcuts.get(self.selected),
-            PaletteView::Commands => None,
+            PaletteView::Commands | PaletteView::QuickSwitch => None,
         }
     }
 }

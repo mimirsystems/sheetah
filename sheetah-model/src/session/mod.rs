@@ -3331,6 +3331,19 @@ impl SpreadsheetSession {
         state.status = "Keyboard shortcuts".to_string();
     }
 
+    /// Open quick switch (recent notes/tables/views).
+    pub fn show_quick_switch(&self) {
+        let recent = crate::settings::Settings::load()
+            .unwrap_or_default()
+            .recent_items;
+        let mut state = self.state.lock().expect("session state lock");
+        if state.input_mode() != InputMode::Grid {
+            return;
+        }
+        state.command_palette = Some(crate::command::CommandPalette::open_quick_switch(&recent));
+        state.status = "Quick switch".to_string();
+    }
+
     /// Start the multi-step flow registered under `id` in Grid mode (the mode
     /// a palette selection runs in, and the only mode that owns no draft).
     /// Unknown ids and flows with nothing to choose are no-ops.
@@ -5350,6 +5363,7 @@ impl SpreadsheetSession {
                 refresh_command_palette(&mut self.state.lock().expect("session state lock"));
             }
             Command::ShowShortcutReference => self.show_shortcut_reference(),
+            Command::ShowQuickSwitch => self.show_quick_switch(),
             Command::RunPaletteEntryAt(index) => {
                 let valid = {
                     let state = self.state.lock().expect("session state lock");
@@ -5445,6 +5459,31 @@ fn refresh_command_palette(state: &mut SpreadsheetState) {
             };
             if let Some(palette) = state.command_palette.as_mut() {
                 palette.shortcuts = shortcuts;
+                palette.selected = 0;
+            }
+        }
+        crate::command::PaletteView::QuickSwitch => {
+            let recent = crate::settings::Settings::load()
+                .unwrap_or_default()
+                .recent_items;
+            let q = query.trim();
+            let all = crate::command::recent_palette_entries(&recent);
+            let entries = if q.is_empty() {
+                all
+            } else {
+                let mut scored: Vec<(i32, usize, crate::command::PaletteEntry)> = all
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(index, entry)| {
+                        crate::note_search::fuzzy_score(q, entry.label.as_ref())
+                            .map(|score| (score, index, entry))
+                    })
+                    .collect();
+                scored.sort_by(|(ls, li, _), (rs, ri, _)| rs.cmp(ls).then_with(|| li.cmp(ri)));
+                scored.into_iter().map(|(_, _, e)| e).collect()
+            };
+            if let Some(palette) = state.command_palette.as_mut() {
+                palette.entries = entries;
                 palette.selected = 0;
             }
         }

@@ -4111,7 +4111,7 @@ impl SheetahApp {
     ) -> Stateful<Div> {
         let mut rows: Vec<AnyElement> = Vec::new();
         let (title, hint) = match palette.view {
-            sheetah_model::PaletteView::Commands => (
+            sheetah_model::PaletteView::Commands | sheetah_model::PaletteView::QuickSwitch => (
                 "Commands",
                 "Type to filter · ↑↓ choose · Enter run · Esc close",
             ),
@@ -4122,7 +4122,7 @@ impl SheetahApp {
         };
 
         match palette.view {
-            sheetah_model::PaletteView::Commands => {
+            sheetah_model::PaletteView::Commands | sheetah_model::PaletteView::QuickSwitch => {
                 if palette.entries.is_empty() {
                     rows.push(
                         div()
