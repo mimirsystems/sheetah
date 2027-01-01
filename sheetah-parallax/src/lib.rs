@@ -3720,8 +3720,31 @@ impl Demo {
         let session = self.workspace.spreadsheet().clone();
         self.run_on_worker(
             cx,
-            async move { run_palette_entry(&session, ix).await },
-            |this, cx, ()| this.finish_palette_run(cx),
+            async move {
+                run_palette_entry(&session, ix).await;
+                session.take_open_note_request()
+            },
+            |this, cx, open_note: Option<String>| {
+                if let Some(uid) = open_note {
+                    let notes = this.workspace.notes().clone();
+                    cx.spawn(async move |this, cx| {
+                        let _ = notes.restore_by_uid(&uid).await;
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some((i, _)) = this
+                                .tabs
+                                .iter()
+                                .enumerate()
+                                .find(|(_, p)| matches!(p, Pane::Note(_)))
+                            {
+                                this.active_tab = i;
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+                this.finish_palette_run(cx)
+            },
         );
     }
 

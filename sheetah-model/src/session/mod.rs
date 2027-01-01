@@ -5325,6 +5325,30 @@ impl SpreadsheetSession {
             Command::Save => self.save().await?,
             Command::BeginCommandPalette => self.begin_command_palette(),
             Command::MovePaletteSelection(delta) => self.move_palette_selection(delta),
+            Command::TogglePalettePin => {
+                let id = {
+                    let state = self.state.lock().expect("session state lock");
+                    state.command_palette.as_ref().and_then(|p| {
+                        if p.view == crate::command::PaletteView::Commands {
+                            p.entries.get(p.selected).map(|e| e.id.to_string())
+                        } else {
+                            None
+                        }
+                    })
+                };
+                if let Some(id) = id {
+                    crate::settings::Settings::update_global(|s| {
+                        let p = &mut s.command_palette.pinned;
+                        if let Some(pos) = p.iter().position(|x| x == &id) {
+                            p.remove(pos);
+                        } else {
+                            p.insert(0, id);
+                            p.truncate(30);
+                        }
+                    });
+                }
+                refresh_command_palette(&mut self.state.lock().expect("session state lock"));
+            }
             Command::ShowShortcutReference => self.show_shortcut_reference(),
             Command::RunPaletteEntryAt(index) => {
                 let valid = {

@@ -252,6 +252,8 @@ pub enum Command {
     },
     /// Open a note by uid (frontend-owned; handled by notes session/frontends).
     OpenNote(String),
+    /// Toggle pin for the selected command-palette entry.
+    TogglePalettePin,
     /// Run a workspace-tree action. `WorkspaceSession` dispatches these; the spreadsheet
     /// session rejects them.
     Tree(TreeCommand),
