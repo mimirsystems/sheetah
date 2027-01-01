@@ -3859,16 +3859,25 @@ impl Demo {
     }
 
     fn load_pinned_commands(&self) -> Vec<String> {
-        let Some(path) = self.pinned_commands_path() else {
-            return Vec::new();
+        let from_file = || -> Vec<String> {
+            let Some(path) = self.pinned_commands_path() else {
+                return Vec::new();
+            };
+            let Ok(text) = std::fs::read_to_string(path) else {
+                return Vec::new();
+            };
+            text.lines()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
         };
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return Vec::new();
-        };
-        text.lines()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
+        let mut pinned = from_file();
+        if pinned.is_empty() {
+            if let Ok(settings) = sheetah_model::Settings::load() {
+                pinned = settings.command_palette.pinned;
+            }
+        }
+        pinned
     }
 
     fn save_pinned_commands(&self) {
