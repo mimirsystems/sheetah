@@ -589,7 +589,12 @@ pub fn command_palette_lines(state: &SpreadsheetState, locale: &str) -> Option<V
                         entry.label.to_string()
                     } else {
                         let key = format!("cmd.{}.label", entry.id);
-                        i18n::t(locale, &key).to_string()
+                        let t = i18n::t(locale, &key);
+                        if t == key {
+                            entry.label.to_string()
+                        } else {
+                            t.to_string()
+                        }
                     };
                     format!("{marker} {label}")
                 }));
