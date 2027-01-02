@@ -232,7 +232,9 @@ pub fn parse(args: &[String]) -> Result<CliCommand, String> {
             let lower = other.to_ascii_lowercase();
             if lower.ends_with(".csv") || lower.ends_with(".tsv") {
                 if rest.is_empty() {
-                    return Ok(CliCommand::Import { csv: other.to_string() });
+                    return Ok(CliCommand::Import {
+                        csv: other.to_string(),
+                    });
                 }
                 return Err("file import takes exactly one CSV/TSV path".to_string());
             }
