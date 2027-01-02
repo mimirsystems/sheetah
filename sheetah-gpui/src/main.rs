@@ -1468,6 +1468,7 @@ impl SheetahApp {
             cx.notify();
             return;
         }
+
         // The type dropdown is window chrome, not session state: close it whenever a key begins,
         // commits, or cancels the column editor, and leave it open while its name is typed.
         if closes_column_dropdown(&command, self.workspace.spreadsheet().input_mode()) {
@@ -1507,6 +1508,14 @@ impl SheetahApp {
             this.update(cx, |this, cx| {
                 if let Some(exclude) = this.workspace.spreadsheet().take_random_file_request() {
                     this.workspace.pick_random_file(&exclude);
+                }
+                if let Some(uid) = this.workspace.spreadsheet().take_open_note_request() {
+                    let notes = this.workspace.notes().clone();
+                    cx.spawn(async move |this, cx| {
+                        let _ = notes.restore_by_uid(&uid).await;
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    })
+                    .detach();
                 }
                 this.apply_pending_tree_selection();
                 // Pick up keybinding changes saved by the keybindings flow.
@@ -4102,7 +4111,7 @@ impl SheetahApp {
     ) -> Stateful<Div> {
         let mut rows: Vec<AnyElement> = Vec::new();
         let (title, hint) = match palette.view {
-            sheetah_model::PaletteView::Commands => (
+            sheetah_model::PaletteView::Commands | sheetah_model::PaletteView::QuickSwitch => (
                 "Commands",
                 "Type to filter · ↑↓ choose · Enter run · Esc close",
             ),
@@ -4113,7 +4122,7 @@ impl SheetahApp {
         };
 
         match palette.view {
-            sheetah_model::PaletteView::Commands => {
+            sheetah_model::PaletteView::Commands | sheetah_model::PaletteView::QuickSwitch => {
                 if palette.entries.is_empty() {
                     rows.push(
                         div()
@@ -4154,7 +4163,7 @@ impl SheetahApp {
                                     .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                                         this.run_command(Command::RunPaletteEntryAt(index), cx);
                                     }))
-                                    .child(entry.label),
+                                    .child(entry.label.clone()),
                             )
                             .child(
                                 div()
@@ -6433,7 +6442,44 @@ fn button_glyph(button: WindowButton, expanded: bool) -> &'static str {
     }
 }
 
+impl SheetahApp {
+    fn open_startup_paths(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let session = self.workspace.spreadsheet().clone();
+        let notes = self.workspace.notes().clone();
+        cx.spawn(async move |this, cx| {
+            for path in paths {
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                match ext.as_str() {
+                    "csv" | "tsv" => {
+                        let _ = session.import_csv(path).await;
+                    }
+                    "md" | "markdown" => {
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                            let _ = notes.select_note_by_name(stem).await;
+                            let _ = this.update(cx, |this, cx| {
+                                this.view = AppView::Notes;
+                                cx.notify();
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+}
+
 fn run_app() {
+    let startup_paths: Vec<std::path::PathBuf> = std::env::args_os()
+        .skip(1)
+        .map(std::path::PathBuf::from)
+        .collect();
     let settings = Settings::load().unwrap_or_else(|error| {
         eprintln!("sheetah: {error}; using default settings");
         Settings::default()
@@ -6446,6 +6492,7 @@ fn run_app() {
 
         let bounds = Bounds::centered(None, size(px(720.), px(480.)), cx);
         let window_settings = settings.clone();
+        let startup_paths = startup_paths.clone();
         cx.open_window(app_window_options(bounds), move |window, cx| {
             let spreadsheet = cx.new(|cx| SheetahApp::new(window_settings.clone(), cx));
             let entity_id = spreadsheet.entity_id();
@@ -6453,6 +6500,9 @@ fn run_app() {
                 .observe_button_layout_changed(move |_, cx| cx.notify(entity_id))
                 .detach();
             spreadsheet.focus_handle(cx).focus(window, cx);
+            if !startup_paths.is_empty() {
+                spreadsheet.update(cx, |this, cx| this.open_startup_paths(startup_paths, cx));
+            }
             spreadsheet
         })
         .unwrap();

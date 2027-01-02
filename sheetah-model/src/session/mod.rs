@@ -96,6 +96,8 @@ pub struct SpreadsheetState {
     /// Random file selection requested by the `file.random` command, awaiting
     /// frontend pickup (exclude list of node ids).
     pub random_file_request: Option<Vec<crate::tree::NodeId>>,
+    /// Note-open request (uid) requested by recent-items/palette, awaiting frontend pickup.
+    pub open_note_request: Option<String>,
     /// Notes migration requested by the `notes.migrate` command flow.
     /// Frontend takes it and runs the migration on the notes session.
     pub notes_migrate_request: Option<(
@@ -661,6 +663,7 @@ impl SpreadsheetSession {
                 command_step: None,
                 theme_request: None,
                 random_file_request: None,
+                open_note_request: None,
                 notes_migrate_request: None,
                 notes_vault_request: None,
                 status: "loading".to_string(),
@@ -1508,11 +1511,22 @@ impl SpreadsheetSession {
 
         match result {
             Ok((loaded, selected_table_tags, available_tags)) => {
+                let name = tables
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| "Table".to_string());
                 self.try_apply(Guard::All, expected, |state| {
                     apply_loaded(state, tables, loaded, "ready");
                     state.selected_table_tags = selected_table_tags;
                     state.available_tags = available_tags;
-                })
+                });
+                crate::settings::Settings::update_global(|s| {
+                    s.record_recent_item(crate::settings::RecentItem::Table {
+                        id: id.raw().to_string(),
+                        name,
+                    });
+                });
             }
             Err(error) => self.apply_error(Guard::All, expected, error),
         }
@@ -1608,7 +1622,7 @@ impl SpreadsheetSession {
     /// selection on the same underlying row), and the selection is persisted per table, the
     /// same way `select_table` persists the active table.
     pub async fn select_view(&self, id: ViewId) {
-        let table_id = {
+        let (table_id, view_name) = {
             let mut state = self.state.lock().expect("session state lock");
             let Some(table_id) = state.table_id else {
                 return;
@@ -1616,9 +1630,15 @@ impl SpreadsheetSession {
             if state.active_view == id || !state.views.iter().any(|view| view.id == id) {
                 return;
             }
+            let view_name = state
+                .views
+                .iter()
+                .find(|view| view.id == id)
+                .map(|v| v.name.clone())
+                .unwrap_or_else(|| "View".to_string());
             state.active_view = id;
             apply_view_spec(&mut state);
-            table_id
+            (table_id, view_name)
         };
 
         // Persist the selection; the display state is already applied above.
@@ -1630,7 +1650,16 @@ impl SpreadsheetSession {
         }
         .await;
         match result {
-            Ok(()) => self.set_status("ready"),
+            Ok(()) => {
+                crate::settings::Settings::update_global(|s| {
+                    s.record_recent_item(crate::settings::RecentItem::View {
+                        table_id: table_id.raw().to_string(),
+                        view_id: id.raw().to_string(),
+                        name: view_name,
+                    });
+                });
+                self.set_status("ready")
+            }
             Err(error) => self.set_status(error_status(&error)),
         }
     }
@@ -3302,6 +3331,19 @@ impl SpreadsheetSession {
         state.status = "Keyboard shortcuts".to_string();
     }
 
+    /// Open quick switch (recent notes/tables/views).
+    pub fn show_quick_switch(&self) {
+        let recent = crate::settings::Settings::load()
+            .unwrap_or_default()
+            .recent_items;
+        let mut state = self.state.lock().expect("session state lock");
+        if state.input_mode() != InputMode::Grid {
+            return;
+        }
+        state.command_palette = Some(crate::command::CommandPalette::open_quick_switch(&recent));
+        state.status = "Quick switch".to_string();
+    }
+
     /// Start the multi-step flow registered under `id` in Grid mode (the mode
     /// a palette selection runs in, and the only mode that owns no draft).
     /// Unknown ids and flows with nothing to choose are no-ops.
@@ -4892,6 +4934,14 @@ impl SpreadsheetSession {
             .take()
     }
 
+    pub fn take_open_note_request(&self) -> Option<String> {
+        self.state
+            .lock()
+            .expect("session state lock")
+            .open_note_request
+            .take()
+    }
+
     /// Take a pending notes migration requested by the `notes.migrate` flow.
     pub fn take_notes_migrate_request(
         &self,
@@ -5180,10 +5230,20 @@ impl SpreadsheetSession {
                     .expect("session state lock")
                     .random_file_request = Some(exclude);
             }
+            Command::OpenNote(uid) => {
+                self.state
+                    .lock()
+                    .expect("session state lock")
+                    .open_note_request = Some(uid);
+            }
             Command::SelectAdjacentView(direction) => {
                 self.select_adjacent_view(direction).await;
             }
             Command::SelectView(id) => self.select_view(id).await,
+            Command::SelectTableView { table, view } => {
+                self.select_table(table).await?;
+                self.select_view(view).await;
+            }
             Command::CreateView(name) => self.create_view(&name).await?,
             Command::DeleteView(id) => self.delete_view(id).await?,
             Command::BeginViewRename => self.begin_view_rename(),
@@ -5278,7 +5338,32 @@ impl SpreadsheetSession {
             Command::Save => self.save().await?,
             Command::BeginCommandPalette => self.begin_command_palette(),
             Command::MovePaletteSelection(delta) => self.move_palette_selection(delta),
+            Command::TogglePalettePin => {
+                let id = {
+                    let state = self.state.lock().expect("session state lock");
+                    state.command_palette.as_ref().and_then(|p| {
+                        if p.view == crate::command::PaletteView::Commands {
+                            p.entries.get(p.selected).map(|e| e.id.to_string())
+                        } else {
+                            None
+                        }
+                    })
+                };
+                if let Some(id) = id {
+                    crate::settings::Settings::update_global(|s| {
+                        let p = &mut s.command_palette.pinned;
+                        if let Some(pos) = p.iter().position(|x| x == &id) {
+                            p.remove(pos);
+                        } else {
+                            p.insert(0, id);
+                            p.truncate(30);
+                        }
+                    });
+                }
+                refresh_command_palette(&mut self.state.lock().expect("session state lock"));
+            }
             Command::ShowShortcutReference => self.show_shortcut_reference(),
+            Command::ShowQuickSwitch => self.show_quick_switch(),
             Command::RunPaletteEntryAt(index) => {
                 let valid = {
                     let state = self.state.lock().expect("session state lock");
@@ -5342,7 +5427,11 @@ fn refresh_command_palette(state: &mut SpreadsheetState) {
     let view = palette.view;
     match view {
         crate::command::PaletteView::Commands => {
-            let entries = crate::command::matching_palette_entries(&query, state);
+            let recent = crate::settings::Settings::load()
+                .unwrap_or_default()
+                .recent_items;
+            let entries =
+                crate::command::matching_palette_entries_with_recent(&query, state, &recent);
             if let Some(palette) = state.command_palette.as_mut() {
                 palette.entries = entries;
                 palette.selected = 0;
@@ -5370,6 +5459,31 @@ fn refresh_command_palette(state: &mut SpreadsheetState) {
             };
             if let Some(palette) = state.command_palette.as_mut() {
                 palette.shortcuts = shortcuts;
+                palette.selected = 0;
+            }
+        }
+        crate::command::PaletteView::QuickSwitch => {
+            let recent = crate::settings::Settings::load()
+                .unwrap_or_default()
+                .recent_items;
+            let q = query.trim();
+            let all = crate::command::recent_palette_entries(&recent);
+            let entries = if q.is_empty() {
+                all
+            } else {
+                let mut scored: Vec<(i32, usize, crate::command::PaletteEntry)> = all
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(index, entry)| {
+                        crate::note_search::fuzzy_score(q, entry.label.as_ref())
+                            .map(|score| (score, index, entry))
+                    })
+                    .collect();
+                scored.sort_by(|(ls, li, _), (rs, ri, _)| rs.cmp(ls).then_with(|| li.cmp(ri)));
+                scored.into_iter().map(|(_, _, e)| e).collect()
+            };
+            if let Some(palette) = state.command_palette.as_mut() {
+                palette.entries = entries;
                 palette.selected = 0;
             }
         }

@@ -274,6 +274,7 @@ fn palette_entries_follow_the_active_table() {
             "file.delete_folder",
             "file.collapse_all",
             "app.shortcuts",
+            "app.quick_switch",
             "notes.migrate",
             "notes.choose_vault",
             "file.random",

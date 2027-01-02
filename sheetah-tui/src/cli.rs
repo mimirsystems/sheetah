@@ -228,7 +228,18 @@ pub fn parse(args: &[String]) -> Result<CliCommand, String> {
                 }),
             _ => Err("completions takes exactly one shell".to_string()),
         },
-        other => Err(format!("unknown command '{other}'")),
+        other => {
+            let lower = other.to_ascii_lowercase();
+            if lower.ends_with(".csv") || lower.ends_with(".tsv") {
+                if rest.is_empty() {
+                    return Ok(CliCommand::Import {
+                        csv: other.to_string(),
+                    });
+                }
+                return Err("file import takes exactly one CSV/TSV path".to_string());
+            }
+            Err(format!("unknown command '{other}'"))
+        }
     }
 }
 
