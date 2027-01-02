@@ -1482,13 +1482,15 @@ async fn handle_key(
         return Ok(false);
     };
     // Palette pin toggle (TUI-only convenience).
-    if modifiers.ctrl && !modifiers.shift && !modifiers.alt {
-        if let Key::Text(t) = &key {
-            if t == "p" && session.with_state(|s| s.command_palette.is_some()) {
-                let _ = session.dispatch(Command::TogglePalettePin).await?;
-                return Ok(false);
-            }
-        }
+    if modifiers.ctrl
+        && !modifiers.shift
+        && !modifiers.alt
+        && let Key::Text(t) = &key
+        && t == "p"
+        && session.with_state(|s| s.command_palette.is_some())
+    {
+        let _ = session.dispatch(Command::TogglePalettePin).await?;
+        return Ok(false);
     }
     // Resolve under one brief borrow; dispatch happens after the lock drops.
     let Some(command) =

@@ -3872,10 +3872,10 @@ impl Demo {
                 .collect()
         };
         let mut pinned = from_file();
-        if pinned.is_empty() {
-            if let Ok(settings) = sheetah_model::Settings::load() {
-                pinned = settings.command_palette.pinned;
-            }
+        if pinned.is_empty()
+            && let Ok(settings) = sheetah_model::Settings::load()
+        {
+            pinned = settings.command_palette.pinned;
         }
         pinned
     }
